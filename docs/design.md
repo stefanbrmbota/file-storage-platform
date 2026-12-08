@@ -1034,6 +1034,7 @@ Interne rute počinju sa `/internal/` i dostupne su samo u internoj mreži.
 | S4 | Sharing → Users | `POST /internal/users/lookup` `{email}` → `{id, active}`, `404` ako nalog ne postoji; iza `X-Internal-Token` | Deljenje i dodavanje člana grupe zadato mejlom (US-36, US-37) | Bez ID-ja primaoca deljenje ne može da se upiše. | `SHARING_REQUEST_TIMEOUT` (5s) | Deljenje se odbija (`503`). | implementirano |
 | S5 | Analytics → Files | `GET /internal/files/{id}/owner` → `{ownerId}` | Statistika preuzimanja jedne datoteke (A4) | Samo vlasnik sme da vidi statistiku; Analytics ne zna vlasnika. | `ANALYTICS_REQUEST_TIMEOUT` (5s) | Zahtev se odbija (`503`). | planirano |
 | S6 | Gateway → Users | `POST /internal/tokens/check` `{jti}` → `{revoked}` | Svaki zahtev na zaštićenoj ruti, posle provere potpisa i roka tokena | Odjavljen token mora odmah prestati da važi, a gateway ne zna za odjave. | `GATEWAY_AUTH_TIMEOUT` (5s) | **Odbija se** (`503`): bez potvrde da token nije opozvan nema pristupa (fail closed). | implementirano |
+| S7 | Files → Sharing | `GET /internal/resources/{id}/shares?ownerId=` → `{shares}` | Prikaz sadržaja foldera | Spisak deljenja je deo prikaza foldera. | `FILES_SHARING_TIMEOUT` (2s) | **Prikaz bez spiska deljenja** (`sharesAvailable: false`), vidi 5.4.2. | Files strana implementirana (US-50), Sharing ruta planirana |
 
 Napomene:
 - **HTTP klijent (US-49).** Svi pozivi između servisa idu kroz klijent iz
@@ -1150,11 +1151,27 @@ identitet, opoziv tokena), zahtev se odbija (*fail closed*); ako odgovor samo
 | S3 | Files → Users `quota/release` | Upis je već uspeo ili je već odbijen; release ga ne menja. Bajtovi ostaju zauzeti, u log ide `fallback=quota_release_pending` sa `userId` i `bytes`, za ručno ili kasnije vraćanje (saga, E-12). | Originalan odgovor (uspeh ili prva greška). | `files/internal/service/upload.go` (`releaseQuota`) |
 | S4 | Sharing → Users `users/lookup` | Klijent vraća `ErrUsersUnavailable`; deljenje se ne upisuje. | `503` (ruta za deljenje još nije dodata, AP). | `sharing/internal/client/users_client.go` |
 | S6 | Gateway → Users `tokens/check` | Token se ne prihvata (fail closed). | `503`. | `api-gateway/internal/auth/auth.go` |
+| S7 | Files → Sharing `resources/{id}/shares` | Spisak deljenja se izostavlja (degradiran odgovor), u log ide `fallback=without_shares`. Poziv ima kratak rok (`FILES_SHARING_TIMEOUT`, 2s), pa spor Sharing ne usporava prikaz. | `200` sa folderima i datotekama, `shares: null`, `sharesAvailable: false`. | `files/internal/service/shares.go` (`sharesOf`) |
 | — | Gateway → bilo koji servis (proxy) | Zahtev se ne ponavlja. | `504` ako servis ne odgovori na vreme (`GATEWAY_UPSTREAM_TIMEOUT`), inače `502`; JSON `{"error": ...}`. | `api-gateway/internal/proxy/proxy.go` (`errorHandler`) |
 
 Posledica pravila: pad Users servisa zaustavlja otpremanje, ali pregled,
-preuzimanje i preimenovanje datoteka rade dalje, jer ne zovu Users. Files u
-Docker Compose-u zato ne zavisi od Users kontejnera (`depends_on`).
+preuzimanje i preimenovanje datoteka rade dalje, jer ne zovu Users. Pad
+Sharing servisa ne zaustavlja ništa u Files-u, samo sakriva spisak deljenja.
+Files u Docker Compose-u zato ne zavisi od Users ni Sharing kontejnera
+(`depends_on`).
+
+**Ugovor za S7 (Files → Sharing, spisak deljenja).** Implementira ga Sharing
+(AP), uz `X-Internal-Token` kao S3:
+
+```
+GET /internal/resources/{id}/shares?ownerId=<id vlasnika>
+200 {"shares": [{"granteeId": "…", "permission": "READ" | "WRITE"}]}
+```
+
+Resurs koji nije deljen vraća `200` sa praznim nizom. Svaki drugi odgovor
+(`404`, `5xx`, istek roka, neispravan JSON) Files tretira kao „Sharing nije
+dostupan“ i primenjuje fallback. Dok Sharing ne doda rutu, `GET
+/api/folders/{id}/contents` uvek vraća `sharesAvailable: false`.
 
 ### 5.5 Asinhrona komunikacija (događaji)
 

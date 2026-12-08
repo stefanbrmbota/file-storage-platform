@@ -45,9 +45,10 @@ type FileStore interface {
 }
 
 type FolderService struct {
-	store FolderStore
-	files FileStore
-	now   func() time.Time
+	store  FolderStore
+	files  FileStore
+	shares ShareLister // nil: Sharing nije podešen (US-50, sadržaj bez spiska deljenja)
+	now    func() time.Time
 }
 
 func NewFolderService(store FolderStore, files FileStore) *FolderService {
