@@ -141,6 +141,9 @@ services:
       # Spisak deljenja (US-50). Namerno nije u depends_on: Files radi i kad Sharing ne radi.
       SHARING_SERVICE_URL: https://sharing:8084
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token-at-least-32-chars}
+      # Broker (US-46). Files radi i bez njega (veza u pozadini), pa nije u depends_on.
+      NATS_URL: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:-change-me-nats-token-at-least-32-chars}
       # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
       TLS_CERT_FILE: /certs/files.crt
       TLS_KEY_FILE: /certs/files.key
@@ -283,6 +286,23 @@ services:
       timeout: 5s
       retries: 10
 
+  # NATS sa JetStream-om: message broker za događaje (US-46, design 4 i 5.5).
+  # JetStream čuva poruke na disku (volume nats-data), pa događaj ne nestaje kad
+  # potrošač ne radi; potrošač ga potvrđuje tek posle obrade (isporuka barem
+  # jednom). Klijenti se prijavljuju tokenom NATS_TOKEN iz root .env.
+  # Port 4222 (klijenti) je samo u mreži backend; 8222 (nadzor) je za healthcheck.
+  nats:
+    image: nats:2.10-alpine
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222", "--auth", "${NATS_TOKEN:-change-me-nats-token-at-least-32-chars}"]
+    restart: unless-stopped
+    networks: [backend]
+    volumes: [nats-data:/data]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8222/healthz?js-enabled-only=true' || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   # MailHog: lažni SMTP za razvoj (potvrda registracije, OTP).
   # Web UI samo na localhost:8025 (razvojni alat, ne deo aplikacije).
   mailhog:
@@ -309,3 +329,4 @@ volumes:
   cassandra-data:
   neo4j-data:
   minio-data:
+  nats-data:
