@@ -41,7 +41,7 @@ type FolderContents struct {
 // the root to it. folderID "root" (or empty) means the user's root folder.
 // Only the owner can see a folder for now; shared access comes with US-38.
 func (s *FolderService) Contents(ctx context.Context, ownerID, folderID string) (*FolderContents, error) {
-	folder, err := s.ownFolder(ctx, ownerID, folderID)
+	folder, err := s.ownFolder(ctx, ownerID, folderID, actionRead)
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +72,9 @@ func (s *FolderService) Contents(ctx context.Context, ownerID, folderID string) 
 }
 
 // ownFolder loads a folder and checks that it belongs to the user.
-// Someone else's folder is reported as not found, same as in Create.
-func (s *FolderService) ownFolder(ctx context.Context, ownerID, folderID string) (*model.Folder, error) {
+// Someone else's folder is reported as not found, same as in Create, and the
+// attempt is logged as access_denied for the given action (US-70).
+func (s *FolderService) ownFolder(ctx context.Context, ownerID, folderID, action string) (*model.Folder, error) {
 	var folder *model.Folder
 	var err error
 	if folderID == "" || folderID == RootFolderID {
@@ -91,6 +92,7 @@ func (s *FolderService) ownFolder(ctx context.Context, ownerID, folderID string)
 		return nil, err
 	}
 	if folder.OwnerID != ownerID {
+		logAccessDenied(action, "folder", folder.ID, ownerID)
 		return nil, ErrFolderNotFound
 	}
 	return folder, nil

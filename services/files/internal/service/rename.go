@@ -35,6 +35,7 @@ func (s *FolderService) RenameFolder(ctx context.Context, ownerID, folderID, nam
 		return nil, err
 	}
 	if folder.OwnerID != ownerID {
+		logAccessDenied(actionRename, "folder", folder.ID, ownerID)
 		return nil, ErrFolderNotFound
 	}
 	if folder.ParentID == "" {
@@ -74,6 +75,7 @@ func (s *FolderService) RenameFile(ctx context.Context, ownerID, fileID, name st
 		return nil, err
 	}
 	if file.OwnerID != ownerID {
+		logAccessDenied(actionRename, "file", file.ID, ownerID)
 		return nil, ErrFileNotFound
 	}
 	if file.Name == name {

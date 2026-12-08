@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/objectstore"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
@@ -52,12 +53,14 @@ func (s *FileService) Download(ctx context.Context, userID, fileID string) (*Dow
 		return nil, err
 	}
 	if file.OwnerID != userID {
+		logAccessDenied(actionDownload, "file", file.ID, userID)
 		return nil, ErrFileNotFound
 	}
 
 	obj, err := s.objects.Get(ctx, file.ObjectKey)
 	if errors.Is(err, objectstore.ErrNotFound) {
-		slog.Error("integritet: sadržaj datoteke ne postoji u object store-u", "fileId", file.ID)
+		slog.Error("integritet: sadržaj datoteke ne postoji u object store-u",
+			"event", seclog.StateAnomaly, "reason", "object_missing", "fileId", file.ID)
 		return nil, ErrIntegrity
 	}
 	if err != nil {
@@ -79,7 +82,7 @@ func (s *FileService) Download(ctx context.Context, userID, fileID string) (*Dow
 	if got := hex.EncodeToString(hasher.Sum(nil)); file.Hash == "" || got != file.Hash {
 		_ = d.Close()
 		slog.Error("integritet: SHA-256 sadržaja se ne poklapa sa sačuvanim, preuzimanje odbijeno",
-			"fileId", file.ID, "ownerId", file.OwnerID)
+			"event", seclog.StateAnomaly, "reason", "hash_mismatch", "fileId", file.ID, "ownerId", file.OwnerID)
 		return nil, ErrIntegrity
 	}
 	if _, err := tmp.Seek(0, io.SeekStart); err != nil {

@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/client"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/objectstore"
@@ -163,12 +164,12 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*model.File, 
 func (s *FileService) releaseQuota(ctx context.Context, userID string, bytes int64) {
 	if err := s.quota.Release(context.WithoutCancel(ctx), userID, bytes); err != nil {
 		slog.Error("compensation: quota release failed",
-			"fallback", "quota_release_pending", "userId", userID, "bytes", bytes, "err", err)
+			"event", seclog.StateAnomaly, "fallback", "quota_release_pending", "userId", userID, "bytes", bytes, "err", err)
 	}
 }
 
 func (s *FileService) deleteObject(ctx context.Context, key string) {
 	if err := s.objects.Delete(context.WithoutCancel(ctx), key); err != nil {
-		slog.Error("compensation: object delete failed", "key", key, "err", err)
+		slog.Error("compensation: object delete failed", "event", seclog.StateAnomaly, "key", key, "err", err)
 	}
 }

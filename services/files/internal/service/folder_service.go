@@ -122,6 +122,7 @@ func (s *FolderService) findParent(ctx context.Context, ownerID, parentID string
 	// Someone else's folder looks exactly like a missing one, so the
 	// response does not reveal that the folder exists.
 	if parent.OwnerID != ownerID {
+		logAccessDenied(actionCreate, "folder", parent.ID, ownerID)
 		return nil, ErrParentNotFound
 	}
 	return parent, nil
