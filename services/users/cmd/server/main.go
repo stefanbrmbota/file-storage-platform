@@ -224,6 +224,8 @@ func main() {
 	mux.HandleFunc("POST /internal/tokens/check", handler.TokenCheckHandler(logout))
 	mux.Handle("POST /internal/users/{id}/quota/reserve", internalOnly(handler.ReserveQuotaHandler(quota)))
 	mux.Handle("POST /internal/users/{id}/quota/release", internalOnly(handler.ReleaseQuotaHandler(quota)))
+	// S4 (US-36/US-37): Sharing pronalazi korisnika po mejlu pri deljenju i dodavanju u grupu.
+	mux.Handle("POST /internal/users/lookup", internalOnly(handler.UserLookupHandler(service.NewUserLookupService(userRepo))))
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"status":"ok"}`))
