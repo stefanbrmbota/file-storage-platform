@@ -18,6 +18,8 @@ type Config struct {
 
 	// UsersURL je adresa Users servisa (poziv S4: korisnik po mejlu, T-36.3).
 	UsersURL string
+	// FilesURL je adresa Files servisa (poziv S8: vlasnik i ime resursa, T-37.1).
+	FilesURL string
 	// RequestTimeout je najduze cekanje na odgovor drugog servisa.
 	RequestTimeout time.Duration
 	// InternalToken je zajednicka tajna za interne rute (X-Internal-Token);
@@ -62,6 +64,7 @@ func Load() (Config, error) {
 			StartupTimeout: env.Duration("SHARING_NEO4J_STARTUP_TIMEOUT", 60*time.Second),
 		},
 		UsersURL:       env.String("USERS_SERVICE_URL", "http://localhost:8081"),
+		FilesURL:       env.String("FILES_SERVICE_URL", "http://localhost:8082"),
 		RequestTimeout: env.Duration("SHARING_REQUEST_TIMEOUT", 5*time.Second),
 		InternalToken:  env.Required("INTERNAL_TOKEN"),
 	}
@@ -72,6 +75,9 @@ func Load() (Config, error) {
 	}
 	if u, err := url.Parse(cfg.UsersURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, errors.New("config: USERS_SERVICE_URL mora biti adresa oblika http://host:port"))
+	}
+	if u, err := url.Parse(cfg.FilesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		errs = append(errs, errors.New("config: FILES_SERVICE_URL mora biti adresa oblika http://host:port"))
 	}
 	if cfg.InternalToken != "" && len(cfg.InternalToken) < MinInternalTokenLen {
 		errs = append(errs, errors.New("config: INTERNAL_TOKEN mora imati najmanje 32 karaktera"))

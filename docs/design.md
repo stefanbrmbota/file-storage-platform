@@ -511,6 +511,16 @@ nepostojeću grupu, da se ne otkrije njeno postojanje. Deljenje sa grupom
 Svi upisi su idempotentni (`MERGE`, `SET`, brisanje nepostojećeg ne pravi
 grešku), pa ponovljen događaj ne kvari graf.
 
+Pre svakog deljenja Sharing pita Files za resurs (S8, sekcija 5.4) i upisuje
+ga istim `MERGE`-om, pa resurs postoji u grafu i ako događaj o njemu još nije
+stigao ili je izgubljen; vlasnik i ime se tada osveže iz Files servisa (US-37,
+T-37.1). Labela (`:Folder` / `:File`) se ne zadaje parametrom, pa za svaki tip
+postoji poseban upit:
+```cypher
+MERGE (r:Resource {id: $id})
+SET r:Folder, r.ownerId = $ownerId, r.name = $name
+```
+
 ---
 
 ## 3. Model podataka – Notifications (Cassandra)
@@ -1043,6 +1053,7 @@ Interne rute počinju sa `/internal/` i dostupne su samo u internoj mreži.
 | S5 | Analytics → Files | `GET /internal/files/{id}/owner` → `{ownerId}` | Statistika preuzimanja jedne datoteke (A4) | Samo vlasnik sme da vidi statistiku; Analytics ne zna vlasnika. | `ANALYTICS_REQUEST_TIMEOUT` (5s) | Zahtev se odbija (`503`). | planirano |
 | S6 | Gateway → Users | `POST /internal/tokens/check` `{jti}` → `{revoked}` | Svaki zahtev na zaštićenoj ruti, posle provere potpisa i roka tokena | Odjavljen token mora odmah prestati da važi, a gateway ne zna za odjave. | `GATEWAY_AUTH_TIMEOUT` (5s) | **Odbija se** (`503`): bez potvrde da token nije opozvan nema pristupa (fail closed). | implementirano |
 | S7 | Files → Sharing | `GET /internal/resources/{id}/shares?ownerId=` → `{shares}` | Prikaz sadržaja foldera | Spisak deljenja je deo prikaza foldera. | `FILES_SHARING_TIMEOUT` (2s) | **Prikaz bez spiska deljenja** (`sharesAvailable: false`), vidi 5.4.2. | Files strana implementirana (US-50), Sharing ruta planirana |
+| S8 | Sharing → Files | `GET /internal/resources/{id}` → `{id, type, ownerId, name, parentId?}` (`type`: `FOLDER` \| `FILE`; bez `parentId` za koren), `404` ako ne postoji ni folder ni datoteka, `400` ako ID nije UUID; iza `X-Internal-Token` | Pre deljenja resursa (US-37) | Samo vlasnik deli, a Sharing ne zna vlasnika ni ime resursa dok ga ne pita; graf se ne oslanja samo na događaje (2.6). | `SHARING_REQUEST_TIMEOUT` (5s) | **Deljenje se odbija** (`503`): bez potvrde vlasništva nema deljenja (fail closed). | implementirano (Files ruta i Sharing klijent, T-37.1) |
 
 Napomene:
 - **HTTP klijent (US-49).** Svi pozivi između servisa idu kroz klijent iz
@@ -1160,6 +1171,7 @@ identitet, opoziv tokena), zahtev se odbija (*fail closed*); ako odgovor samo
 | S3 | Files → Users `quota/release` | Upis je već uspeo ili je već odbijen; release ga ne menja. Bajtovi ostaju zauzeti, u log ide `fallback=quota_release_pending` sa `userId` i `bytes`, za ručno ili kasnije vraćanje (saga, E-12). | Originalan odgovor (uspeh ili prva greška). | `files/internal/service/upload.go` (`releaseQuota`) |
 | S4 | Sharing → Users `users/lookup` | Klijent vraća `ErrUsersUnavailable`; deljenje se ne upisuje. | `503` (ruta za deljenje još nije dodata, AP). | `sharing/internal/client/users_client.go` |
 | S6 | Gateway → Users `tokens/check` | Token se ne prihvata (fail closed). | `503`. | `api-gateway/internal/auth/auth.go` |
+| S8 | Sharing → Files `resources/{id}` | Klijent vraća `ErrFilesUnavailable`; resurs se ne upisuje u graf i deljenje se ne izvršava (fail closed). Nepostojeći resurs (`404`/`400`) je `ErrResourceNotFound`. | `503` (nepostojeći resurs `404`); ruta za deljenje dolazi u T-37.4. | `sharing/internal/client/files_client.go`, `sharing/internal/service/resources.go` |
 | S7 | Files → Sharing `resources/{id}/shares` | Spisak deljenja se izostavlja (degradiran odgovor), u log ide `fallback=without_shares`. Poziv ima kratak rok (`FILES_SHARING_TIMEOUT`, 2s), pa spor Sharing ne usporava prikaz. | `200` sa folderima i datotekama, `shares: null`, `sharesAvailable: false`. | `files/internal/service/shares.go` (`sharesOf`) |
 | — | Gateway → bilo koji servis (proxy) | Zahtev se ne ponavlja. | `504` ako servis ne odgovori na vreme (`GATEWAY_UPSTREAM_TIMEOUT`), inače `502`; JSON `{"error": ...}`. | `api-gateway/internal/proxy/proxy.go` (`errorHandler`) |
 
