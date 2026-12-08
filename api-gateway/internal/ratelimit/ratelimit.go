@@ -14,6 +14,7 @@
 package ratelimit
 
 import (
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/apierror"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/auth"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 )
 
 // sweepEvery je koliko cesto se iz memorije brisu kofe koje se vec napunile
@@ -42,6 +44,14 @@ type Limiter struct {
 	perSecond float64 // brzina punjenja
 	now       func() time.Time
 	lastSweep time.Time
+	logger    *slog.Logger
+}
+
+// WithLogger ukljucuje logovanje odbijenih zahteva (US-70): svako 429 je
+// bezbednosni dogadjaj access_denied sa razlogom rate_limit. Bez logera se ne loguje.
+func (l *Limiter) WithLogger(logger *slog.Logger) *Limiter {
+	l.logger = logger
+	return l
 }
 
 // New pravi Limiter koji dozvoljava perMinute zahteva u minuti po kljucu.
@@ -135,10 +145,31 @@ func (l *Limiter) Middleware(key KeyFunc, next http.Handler) http.Handler {
 			if secs < 1 {
 				secs = 1
 			}
+			l.logDenied(r, secs)
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
 			apierror.WriteStatus(w, http.StatusTooManyRequests)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// logDenied belezi odbijen zahtev: IP, metoda, putanja bez query-ja i, za
+// zasticene rute, ID korisnika iz proverenog tokena.
+func (l *Limiter) logDenied(r *http.Request, retryAfter int) {
+	if l.logger == nil {
+		return
+	}
+	args := []any{
+		"reason", "rate_limit",
+		"status", http.StatusTooManyRequests,
+		"retryAfterSec", retryAfter,
+		"ip", seclog.RemoteIP(r),
+		"method", r.Method,
+		"path", seclog.Path(r),
+	}
+	if id, ok := auth.FromContext(r.Context()); ok && id.UserID != "" {
+		args = append(args, "userId", seclog.Sanitize(id.UserID, 128))
+	}
+	seclog.Warn(l.logger, seclog.AccessDenied, "pristup odbijen", args...)
 }

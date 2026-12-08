@@ -13,6 +13,11 @@
 // Users servis ne odgovori, zahtev se odbija sa 503 (fail closed): bez
 // potvrde da token nije opozvan nema pristupa.
 //
+// Svako odbijanje se loguje kao bezbednosni dogadjaj (US-70): token_rejected
+// (razlog missing, malformed, bad_signature, expired, revoked) i access_denied
+// (pogresna uloga). Razlog ide samo u log; klijent uvek dobija isti opsti odgovor.
+// U log ne ide token, zaglavlja ni query.
+//
 // Proveren identitet ide u context zahteva (FromContext); proxy ga salje
 // servisu u headerima X-User-ID i X-User-Role.
 package auth
@@ -33,6 +38,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/apierror"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 )
 
 // Uloge iz tokena (iste kao model.Role u Users servisu).
@@ -117,11 +123,18 @@ func (a *Authenticator) handler(role string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := bearerToken(r)
 		if !ok {
+			a.rejected(r, ReasonMissing, "")
 			apierror.WriteStatus(w, http.StatusUnauthorized)
 			return
 		}
 		c, err := a.parse(tok)
 		if err != nil {
+			var te *tokenError
+			reason, userID := ReasonMalformed, ""
+			if errors.As(err, &te) {
+				reason, userID = te.reason, te.userID
+			}
+			a.rejected(r, reason, userID)
 			apierror.WriteStatus(w, http.StatusUnauthorized)
 			return
 		}
@@ -134,11 +147,21 @@ func (a *Authenticator) handler(role string, next http.Handler) http.Handler {
 			return
 		}
 		if revoked {
+			a.rejected(r, ReasonRevoked, c.Subject)
 			apierror.WriteStatus(w, http.StatusUnauthorized)
 			return
 		}
 
 		if role != "" && c.Role != role {
+			seclog.Warn(a.logger, seclog.AccessDenied, "pristup odbijen",
+				"reason", "role",
+				"userId", seclog.Sanitize(c.Subject, 128),
+				"role", c.Role,
+				"requiredRole", role,
+				"ip", seclog.RemoteIP(r),
+				"method", r.Method,
+				"path", seclog.Path(r),
+			)
 			apierror.WriteStatus(w, http.StatusForbidden)
 			return
 		}
@@ -148,13 +171,46 @@ func (a *Authenticator) handler(role string, next http.Handler) http.Handler {
 	})
 }
 
+// Razlozi odbijanja tokena (polje reason u zapisu token_rejected).
+const (
+	ReasonMissing      = "missing"
+	ReasonMalformed    = "malformed"
+	ReasonBadSignature = "bad_signature"
+	ReasonExpired      = "expired"
+	ReasonRevoked      = "revoked"
+)
+
+// tokenError nosi razlog odbijanja samo do loga; poruka ka klijentu je uvek ista.
+// userID je popunjen samo kad je potpis proveren (istekao token).
+type tokenError struct {
+	reason string
+	userID string
+}
+
+func (e *tokenError) Error() string { return "auth: nevazeci token" }
+
+// rejected loguje odbijen token: razlog, IP, metoda i putanja bez query-ja.
+func (a *Authenticator) rejected(r *http.Request, reason, userID string) {
+	args := []any{
+		"reason", reason,
+		"ip", seclog.RemoteIP(r),
+		"method", r.Method,
+		"path", seclog.Path(r),
+	}
+	if userID != "" {
+		args = append(args, "userId", seclog.Sanitize(userID, 128))
+	}
+	seclog.Warn(a.logger, seclog.TokenRejected, "token odbijen", args...)
+}
+
 type claims struct {
 	Role string `json:"role"`
 	jwt.RegisteredClaims
 }
 
 // parse proverava potpis (samo HS256, odbija alg=none i zamenu algoritma),
-// rok vazenja i obavezne claimove. Svaki razlog odbijanja je ista greska.
+// rok vazenja i obavezne claimove. Razlog odbijanja je u *tokenError (samo za
+// log); klijent za svaki razlog dobija isti odgovor.
 func (a *Authenticator) parse(tok string) (claims, error) {
 	var c claims
 	_, err := jwt.ParseWithClaims(tok, &c,
@@ -163,9 +219,19 @@ func (a *Authenticator) parse(tok string) (claims, error) {
 		jwt.WithExpirationRequired(),
 		jwt.WithTimeFunc(a.now),
 	)
-	if err != nil || c.Subject == "" || (c.Role != RoleUser && c.Role != RoleAdmin) ||
+	if err != nil {
+		switch {
+		case errors.Is(err, jwt.ErrTokenExpired):
+			// Potpis je proveren pre roka, pa je sub pouzdan.
+			return claims{}, &tokenError{reason: ReasonExpired, userID: c.Subject}
+		case errors.Is(err, jwt.ErrTokenSignatureInvalid), errors.Is(err, jwt.ErrTokenUnverifiable):
+			return claims{}, &tokenError{reason: ReasonBadSignature}
+		}
+		return claims{}, &tokenError{reason: ReasonMalformed}
+	}
+	if c.Subject == "" || (c.Role != RoleUser && c.Role != RoleAdmin) ||
 		c.ID == "" || len(c.ID) > maxJTILen {
-		return claims{}, errors.New("auth: nevazeci token")
+		return claims{}, &tokenError{reason: ReasonMalformed}
 	}
 	return c, nil
 }

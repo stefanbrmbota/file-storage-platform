@@ -1,12 +1,15 @@
 package ratelimit
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/auth"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 )
 
 // clock je lazni sat koji test pomera rucno.
@@ -124,5 +127,42 @@ func TestByUserUsesTokenIdentity(t *testing.T) {
 	r = r.WithContext(auth.ContextWithIdentity(r.Context(), auth.Identity{UserID: "ana", Role: auth.RoleUser}))
 	if ByUser(r) != "user:ana" {
 		t.Errorf("sa identitetom: %q", ByUser(r))
+	}
+}
+
+func TestRateLimitIsLoggedAsAccessDenied(t *testing.T) {
+	var buf bytes.Buffer
+	l := newWithClock(1, newClock().now).WithLogger(seclog.NewLogger(&buf))
+	h := l.Middleware(ByIP, okHandler())
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodPost, "/api/auth/login?password=tajna", nil)
+		req.RemoteAddr = "10.0.0.7:5555"
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	out := buf.String()
+	for _, want := range []string{`"event":"access_denied"`, `"reason":"rate_limit"`, `"ip":"10.0.0.7"`, `"method":"POST"`, `"path":"/api/auth/login"`, `"status":429`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("nedostaje %s: %s", want, out)
+		}
+	}
+	if strings.Count(out, "access_denied") != 1 {
+		t.Errorf("loguje se samo odbijen zahtev: %s", out)
+	}
+	if strings.Contains(out, "tajna") {
+		t.Errorf("query je u logu: %s", out)
+	}
+}
+
+func TestRateLimitLogIncludesUserForProtectedRoutes(t *testing.T) {
+	var buf bytes.Buffer
+	l := newWithClock(1, newClock().now).WithLogger(seclog.NewLogger(&buf))
+	h := l.Middleware(ByUser, okHandler())
+	for i := 0; i < 2; i++ {
+		req := httptest.NewRequest(http.MethodGet, "/api/search", nil)
+		req = req.WithContext(auth.ContextWithIdentity(req.Context(), auth.Identity{UserID: "u9", Role: auth.RoleUser}))
+		h.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	if !strings.Contains(buf.String(), `"userId":"u9"`) {
+		t.Errorf("nedostaje userId: %s", buf.String())
 	}
 }
