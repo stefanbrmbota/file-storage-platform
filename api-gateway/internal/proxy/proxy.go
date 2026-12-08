@@ -7,6 +7,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/apierror"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/auth"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 // Headeri identiteta koje postavlja samo gateway iz JWT-a (design 5.3, tacka 2).
@@ -45,9 +47,20 @@ const dialTimeout = 5 * time.Second
 //
 // Greske servisa se svode na jedinstven format (T-30.3, vidi normalizeError).
 func New(target *url.URL, timeout time.Duration, logger *slog.Logger) http.Handler {
+	return NewWithTLS(target, timeout, logger, nil)
+}
+
+// NewWithTLS je New sa TLS podešavanjem za pozive servisa preko https (US-68):
+// tlsCfg nosi CA kojem se veruje (tlsutil.ClientTLSConfig; nil = sistemski CA).
+// Neuspela TLS konekcija ka servisu se loguje ("neuspela TLS konekcija"), a
+// klijent dobija opšti 502 bez detalja.
+func NewWithTLS(target *url.URL, timeout time.Duration, logger *slog.Logger, tlsCfg *tls.Config) http.Handler {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: dialTimeout, KeepAlive: 30 * time.Second}).DialContext
 	transport.ResponseHeaderTimeout = timeout
+	if tlsCfg != nil {
+		transport.TLSClientConfig = tlsCfg
+	}
 
 	return &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -63,7 +76,7 @@ func New(target *url.URL, timeout time.Duration, logger *slog.Logger) http.Handl
 				pr.Out.Header.Set(HeaderUserRole, id.Role)
 			}
 		},
-		Transport:      transport,
+		Transport:      tlsutil.LogFailures(transport, logger),
 		ModifyResponse: normalizeError(target.Host, logger),
 		ErrorHandler:   errorHandler(target.Host, logger),
 	}

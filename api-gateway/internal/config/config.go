@@ -41,6 +41,10 @@ type Config struct {
 	// JWTSecret je ista tajna kao JWT_SECRET u Users servisu (HS256, T-30.5).
 	// Nikad se ne loguje.
 	JWTSecret string
+	// UpstreamCAFile je CA kojem gateway veruje pri pozivu servisa preko https
+	// (US-68, GATEWAY_UPSTREAM_CA_FILE). Prazno: sistemski CA.
+	UpstreamCAFile string
+
 	// AuthTimeout je najduze cekanje na Users servis pri proveri opozvanog tokena.
 	AuthTimeout time.Duration
 
@@ -64,6 +68,7 @@ func Load() (Config, error) {
 		IdleTimeout:       env.Duration("GATEWAY_IDLE_TIMEOUT", 60*time.Second),
 		JWTSecret:         env.Required("JWT_SECRET"),
 		AuthTimeout:       env.Duration("GATEWAY_AUTH_TIMEOUT", 5*time.Second),
+		UpstreamCAFile:    env.String("GATEWAY_UPSTREAM_CA_FILE", ""),
 
 		RateLimitPublicPerMin: env.Int("GATEWAY_RATE_LIMIT_PUBLIC_PER_MIN", 20),
 		RateLimitUserPerMin:   env.Int("GATEWAY_RATE_LIMIT_USER_PER_MIN", 300),

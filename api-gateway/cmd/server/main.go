@@ -17,6 +17,7 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/ratelimit"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/routes"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/secheaders"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 func main() {
@@ -37,7 +38,18 @@ func main() {
 	// Eksplicitna lista ruta (design 5.2); sve ostalo, ukljucujuci
 	// /internal/..., vraca 404 (design 5.3, tacka 4). Rute koje nisu javne
 	// traze ispravan, neopozvan JWT (T-30.5).
-	authenticator := auth.New(cfg.JWTSecret, cfg.UsersURL, cfg.AuthTimeout, logger)
+	// Pozivi servisa preko https (US-68): veruje se samo CA iz konfiguracije.
+	upstreamTLS, err := tlsutil.ClientTLSConfig(cfg.UpstreamCAFile)
+	if err != nil {
+		logger.Error("neispravan CA za pozive servisa (GATEWAY_UPSTREAM_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	authTransport, err := tlsutil.NewTransport(cfg.UpstreamCAFile, logger)
+	if err != nil {
+		logger.Error("neispravan CA za pozive servisa (GATEWAY_UPSTREAM_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	authenticator := auth.New(cfg.JWTSecret, cfg.UsersURL, cfg.AuthTimeout, logger).WithTransport(authTransport)
 	// Ogranicenje broja zahteva (US-63): javne rute po IP adresi, zasticene po korisniku.
 	publicLimit := ratelimit.New(cfg.RateLimitPublicPerMin)
 	userLimit := ratelimit.New(cfg.RateLimitUserPerMin)
@@ -46,11 +58,11 @@ func main() {
 		User:   func(h http.Handler) http.Handler { return userLimit.Middleware(ratelimit.ByUser, h) },
 	}
 	routes.Register(mux, map[routes.Service]http.Handler{
-		routes.Users:         proxy.New(cfg.UsersURL, cfg.UpstreamTimeout, logger),
-		routes.Files:         proxy.New(cfg.FilesURL, cfg.UpstreamTimeout, logger),
-		routes.Sharing:       proxy.New(cfg.SharingURL, cfg.UpstreamTimeout, logger),
-		routes.Notifications: proxy.New(cfg.NotificationsURL, cfg.UpstreamTimeout, logger),
-		routes.Analytics:     proxy.New(cfg.AnalyticsURL, cfg.UpstreamTimeout, logger),
+		routes.Users:         proxy.NewWithTLS(cfg.UsersURL, cfg.UpstreamTimeout, logger, upstreamTLS),
+		routes.Files:         proxy.NewWithTLS(cfg.FilesURL, cfg.UpstreamTimeout, logger, upstreamTLS),
+		routes.Sharing:       proxy.NewWithTLS(cfg.SharingURL, cfg.UpstreamTimeout, logger, upstreamTLS),
+		routes.Notifications: proxy.NewWithTLS(cfg.NotificationsURL, cfg.UpstreamTimeout, logger, upstreamTLS),
+		routes.Analytics:     proxy.NewWithTLS(cfg.AnalyticsURL, cfg.UpstreamTimeout, logger, upstreamTLS),
 	}, authenticator, limits)
 	// Provera da li je sesija klijenta i dalje vazeca (T-32.4): odgovara sam
 	// gateway, posle provere tokena i opoziva.
@@ -85,7 +97,7 @@ func main() {
 			"cors_origins", cfg.CORSAllowedOrigins,
 			"rate_limit_public_per_min", cfg.RateLimitPublicPerMin,
 			"rate_limit_user_per_min", cfg.RateLimitUserPerMin,
-			"tls", tlsCfg.Enabled())
+			"tls", tlsCfg.Enabled(), "upstream_ca", cfg.UpstreamCAFile != "")
 		if err := listen(srv, tlsCfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)

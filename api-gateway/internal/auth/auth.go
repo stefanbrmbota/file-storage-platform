@@ -96,6 +96,13 @@ func New(secret string, usersURL *url.URL, timeout time.Duration, logger *slog.L
 	}
 }
 
+// WithTransport postavlja transport za poziv Users servisa (US-68): za https sa
+// CA iz konfiguracije (tlsutil.NewTransport). Rok poziva i dalje daje timeout iz New.
+func (a *Authenticator) WithTransport(rt http.RoundTripper) *Authenticator {
+	a.client = &http.Client{Transport: rt}
+	return a
+}
+
 // Require propusta samo zahteve sa ispravnim, neopozvanim tokenom.
 func (a *Authenticator) Require(next http.Handler) http.Handler {
 	return a.handler("", next)
