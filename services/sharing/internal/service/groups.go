@@ -43,9 +43,16 @@ type GroupRepository interface {
 	RemoveMember(ctx context.Context, groupID, ownerID, memberID string) (bool, error)
 }
 
+// UserLookup pronalazi ID aktivnog korisnika po mejlu (client.UsersClient,
+// poziv S4 ka Users servisu).
+type UserLookup interface {
+	LookupByEmail(ctx context.Context, email string) (string, error)
+}
+
 // Groups su pravila za grupe korisnika (US-36).
 type Groups struct {
-	repo GroupRepository
+	repo  GroupRepository
+	users UserLookup
 }
 
 // NewGroups pravi servis nad repozitorijumom.
@@ -98,6 +105,38 @@ func (s *Groups) Get(ctx context.Context, userID, groupID string) (model.GroupDe
 		return model.GroupDetails{}, err
 	}
 	return g, nil
+}
+
+// WithUsers postavlja pronalazenje korisnika po mejlu (AddMemberByEmail).
+func (s *Groups) WithUsers(u UserLookup) *Groups {
+	s.users = u
+	return s
+}
+
+// AddMemberByEmail dodaje u grupu korisnika zadatog mejlom i vraca njegov ID.
+// Vlasnistvo nad grupom se proverava PRE poziva Users servisa, da neko ko nije
+// vlasnik ne moze dodavanjem clana da proveri da li mejl ima nalog. Greske
+// pronalazenja (client.ErrUserNotFound, ErrInvalidEmail, ErrUsersUnavailable)
+// se vracaju neizmenjene.
+func (s *Groups) AddMemberByEmail(ctx context.Context, userID, groupID, email string) (string, error) {
+	if s.users == nil {
+		return "", errors.New("service: pronalazenje korisnika nije podeseno")
+	}
+	userID, err := checkID(userID, ErrMissingUser)
+	if err != nil {
+		return "", err
+	}
+	if _, err := s.owned(ctx, userID, groupID); err != nil {
+		return "", err
+	}
+	memberID, err := s.users.LookupByEmail(ctx, email)
+	if err != nil {
+		return "", err
+	}
+	if err := s.AddMember(ctx, userID, groupID, memberID); err != nil {
+		return "", err
+	}
+	return memberID, nil
 }
 
 // AddMember dodaje korisnika memberID u grupu; to sme samo vlasnik grupe.

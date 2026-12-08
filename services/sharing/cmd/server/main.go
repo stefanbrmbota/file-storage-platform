@@ -11,9 +11,11 @@ import (
 	"time"
 
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
+	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/client"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/config"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/handler"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/repository"
+	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/service"
 )
 
 func main() {
@@ -35,15 +37,25 @@ func main() {
 	}
 	defer func() { _ = store.Close(context.Background()) }()
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", handler.Health(store))
-
 	// TLS izmedju servisa (US-68): sertifikat servera iz konfiguracije; bez njega HTTP.
 	tlsCfg, err := tlsutil.FromEnv()
 	if err != nil {
 		logger.Error("neispravna TLS konfiguracija (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
 		os.Exit(1)
 	}
+
+	// Users servis (S4): clan grupe se dodaje po mejlu (T-36.3, T-36.4).
+	usersHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
+	if err != nil {
+		logger.Error("neispravan TLS_CA_FILE", "err", err)
+		os.Exit(1)
+	}
+	users := client.NewUsersClient(cfg.UsersURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(usersHTTP)
+	groups := service.NewGroups(store).WithUsers(users)
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /health", handler.Health(store))
+	handler.RegisterGroups(mux, groups)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

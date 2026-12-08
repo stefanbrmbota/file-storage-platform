@@ -102,6 +102,12 @@ var All = []Route{
 	{"DELETE /api/shares/{resourceId}/{granteeId}", Sharing, User},
 	{"GET /api/shares/with-me", Sharing, User},
 	{"GET /api/shares/{resourceId}", Sharing, User},
+	// Grupe korisnika (US-36); clanove menja samo vlasnik (proverava Sharing).
+	{"POST /api/groups", Sharing, User},
+	{"GET /api/groups", Sharing, User},
+	{"GET /api/groups/{groupId}", Sharing, User},
+	{"POST /api/groups/{groupId}/members", Sharing, User},
+	{"DELETE /api/groups/{groupId}/members/{userId}", Sharing, User},
 
 	// Notifications.
 	{"GET /api/notifications", Notifications, User},

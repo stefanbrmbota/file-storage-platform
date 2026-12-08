@@ -196,3 +196,63 @@ func TestRepositoryErrorIsReturned(t *testing.T) {
 		t.Errorf("greska baze: %v", err)
 	}
 }
+
+// fakeLookup je lazni Users servis: mejl -> ID; belezi broj poziva.
+type fakeLookup struct {
+	ids   map[string]string
+	err   error
+	calls int
+}
+
+func (f *fakeLookup) LookupByEmail(_ context.Context, email string) (string, error) {
+	f.calls++
+	if f.err != nil {
+		return "", f.err
+	}
+	id, ok := f.ids[email]
+	if !ok {
+		return "", errLookupNotFound
+	}
+	return id, nil
+}
+
+var errLookupNotFound = errors.New("korisnik nije pronadjen")
+
+func TestAddMemberByEmail(t *testing.T) {
+	lookup := &fakeLookup{ids: map[string]string{"marko@example.com": "marko"}}
+	s := NewGroups(newFakeRepo()).WithUsers(lookup)
+	g, _ := s.Create(ctx, "ana", "Tim")
+
+	id, err := s.AddMemberByEmail(ctx, "ana", g.ID, "marko@example.com")
+	if err != nil || id != "marko" {
+		t.Fatalf("id = %q, err = %v", id, err)
+	}
+	d, _ := s.Get(ctx, "marko", g.ID)
+	if d.Role != model.RoleMember {
+		t.Errorf("marko treba da bude clan: %+v", d)
+	}
+	if _, err := s.AddMemberByEmail(ctx, "ana", g.ID, "niko@example.com"); !errors.Is(err, errLookupNotFound) {
+		t.Errorf("nepoznat mejl: %v", err)
+	}
+}
+
+func TestAddMemberByEmailChecksOwnerBeforeLookup(t *testing.T) {
+	lookup := &fakeLookup{ids: map[string]string{"marko@example.com": "marko", "ana@example.com": "ana"}}
+	s := NewGroups(newFakeRepo()).WithUsers(lookup)
+	g, _ := s.Create(ctx, "ana", "Tim")
+	_, _ = s.AddMemberByEmail(ctx, "ana", g.ID, "marko@example.com")
+	lookup.calls = 0
+
+	if _, err := s.AddMemberByEmail(ctx, "marko", g.ID, "x@example.com"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("clan koji nije vlasnik: %v", err)
+	}
+	if _, err := s.AddMemberByEmail(ctx, "petar", g.ID, "x@example.com"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("korisnik koji ne vidi grupu: %v", err)
+	}
+	if lookup.calls != 0 {
+		t.Errorf("Users servis pozvan %d puta pre provere vlasnistva", lookup.calls)
+	}
+	if _, err := s.AddMemberByEmail(ctx, "ana", g.ID, "ana@example.com"); !errors.Is(err, ErrInvalidMember) {
+		t.Errorf("vlasnik dodaje sebe: %v", err)
+	}
+}
