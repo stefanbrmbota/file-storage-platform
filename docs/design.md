@@ -1008,6 +1008,7 @@ Napomene:
   headerom (`X-Internal-Token` iz env-a) ili mTLS-om, a u K8s-u NetworkPolicy
   koja dozvoljava samo pozive iz tabele. Za rute kvote (S3) je header
   implementiran (vidi 5.4.1); ostale interne rute (S1, S6...) još nisu zaštićene.
+  TLS između servisa (bez provere klijentskog sertifikata) je implementiran, vidi 5.4.2.
 
 #### 5.4.1 Ugovor za S3: kvota (Users)
 
@@ -1035,7 +1036,7 @@ foldera (D4). Svaki poziv mora imati timeout (`FILES_REQUEST_TIMEOUT`).
 Greške su uvek JSON `{"error": "..."}`, bez internih detalja. Primer:
 
 ```
-curl -X POST http://users:8081/internal/users/<id>/quota/reserve \
+curl --cacert certs/ca.crt -X POST https://users:8081/internal/users/<id>/quota/reserve \
   -H "X-Internal-Token: $INTERNAL_TOKEN" -H "Content-Type: application/json" \
   -d '{"bytes": 1048576}'
 ```
@@ -1043,6 +1044,44 @@ curl -X POST http://users:8081/internal/users/<id>/quota/reserve \
 Poznato ograničenje: `release` nije idempotentan. Ako je poziv prošao, a
 odgovor se izgubio, ponavljanje oslobađa dvaput (clamp na 0 samo sprečava
 negativnu vrednost). Vidi O23.
+
+#### 5.4.2 TLS između servisa (US-68, zahtev 2.19)
+
+Svi pozivi između servisa (S1 do S6) i pozivi gateway-a ka servisima idu
+preko HTTPS-a. Sertifikati dolaze iz konfiguracije, ne iz koda:
+
+| Promenljiva | Ko je koristi | Značenje |
+|---|---|---|
+| `TLS_CERT_FILE`, `TLS_KEY_FILE` | svaki servis | Sertifikat i ključ servera. Zadaju se zajedno; bez njih servis radi preko HTTP-a (lokalni `go run`). U Docker Compose-u su postavljeni uvek. |
+| `TLS_CA_FILE` | svaki servis | CA kojem se veruje pri pozivu drugih servisa. Veruje se samo njemu, ne sistemskim CA. |
+| `GATEWAY_UPSTREAM_CA_FILE` | gateway | Isto, za pozive ka servisima i za proveru tokena kod Users. |
+
+- **Sertifikati:** `go run ./cmd/devcert` (u `api-gateway`) pravi po jedan
+  sertifikat za `users`, `files`, `notifications`, `sharing` i `analytics`,
+  potpisan istim lokalnim CA kao sertifikat klijenta i gateway-a (US-67). Sertifikat
+  važi za ime servisa u Docker mreži i za `localhost`, pa sertifikat jednog
+  servisa ne važi za drugi. Klijent proverava ime, zato adrese u Compose-u
+  moraju biti oblika `https://users:8081`.
+- **Protokol:** najmanje TLS 1.2, a za TLS 1.2 samo ECDHE šifre sa AEAD (GCM,
+  ChaCha20). Kod je u `pkg/tlsutil`, koji koriste svi servisi i gateway.
+- **Healthcheck:** `/app/healthcheck` sam prelazi na https kad je postavljen
+  `TLS_CERT_FILE` i proverava sertifikat prema `TLS_CA_FILE` (ime `localhost`).
+- **Kad TLS ne uspe:** gateway klijentu vraća opšti `502` bez detalja, provera
+  tokena kod Users odbija zahtev (`503`, fail closed), a Users i Files pozive
+  tretiraju kao nedostupan servis (isto ponašanje kao kad servis ne odgovara).
+  Zahtev sa podacima ne stiže do servera čiji sertifikat nije ispravan.
+- **Logovanje:** svaka neuspela TLS konekcija ide u log kao `neuspela TLS
+  konekcija` sa poljima `direction` (`inbound` kad server odbije klijenta,
+  `outbound` kad klijent odbije server), `peer` (adresa, bez putanje i
+  upita) i `reason`. Vrste: `unknown_authority`, `certificate_expired`,
+  `certificate_invalid`, `hostname_mismatch`, `bad_certificate`,
+  `protocol_version`, `no_cipher_suite`, `handshake_failure`,
+  `handshake_aborted`, `plain_http` (običan HTTP na TLS port), `not_tls` (https
+  poziv ka servisu bez TLS-a), `connection_closed`, `other`. Isti zapis koristi
+  US-70 (lista bezbednosnih događaja).
+- **Nije obuhvaćeno:** provera klijentskog sertifikata (mTLS), automatska
+  rotacija sertifikata i raspodela sertifikata u Kubernetes-u (US-34). Interne
+  rute i dalje štiti `X-Internal-Token` (O7).
 
 ### 5.5 Asinhrona komunikacija (događaji)
 
@@ -1232,7 +1271,7 @@ upućuje.
 | O4 | Interni endpointi za kvotu (`quota/reserve`, `quota/release`) i događaj `quota.threshold_reached` | Rute implementirane (US-20), događaj planiran | 4.2, 5.4 (S3), 5.4.1 | SC | događaj otvoren |
 | O5 | Interni endpoint `POST /internal/users/lookup` | Planirano | 5.4 (S4) | SC | otvoreno |
 | O6 | Emitovanje događaja `user.activated`, `user.logged_in`, `user.deleted` | Planirano | 4.2 | SC | otvoreno |
-| O7 | Zaštita internih ruta (`X-Internal-Token` ili mTLS) i K8s NetworkPolicy | `X-Internal-Token` implementiran za S3, ostalo predlog | 5.4, 5.4.1 | SC, AP | otvoreno za ostale rute i NetworkPolicy |
+| O7 | Zaštita internih ruta (`X-Internal-Token` ili mTLS) i K8s NetworkPolicy | `X-Internal-Token` implementiran za S3, TLS između servisa implementiran (5.4.2), mTLS i ostalo predlog | 5.4, 5.4.1, 5.4.2 | SC, AP | otvoreno za ostale rute, mTLS i NetworkPolicy |
 | O8 | Ograničenje broja zahteva na `/api/auth/*` | Predlog | 5.3 | SC, AP | otvoreno |
 | O9 | Izbor brokera (i particionisanje po `ownerId` radi redosleda) | Planirano | 4.1, 5.5 | SB | otvoreno |
 | O10 | Transakcioni outbox za pouzdano emitovanje događaja | Predlog | 5.5 | SB, SC | otvoreno |

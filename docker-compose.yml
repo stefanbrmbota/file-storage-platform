@@ -1,6 +1,7 @@
 # Lokalno radno okruženje (US-33, T-33.2 i T-33.3): klijent, gateway, svi servisi i njihove baze.
 #
-#   (jednom) cd api-gateway; go run ./cmd/devcert    sertifikati za HTTPS u certs/ (US-67)
+#   (jednom) cd api-gateway; go run ./cmd/devcert    sertifikati za HTTPS u certs/ (US-67 klijent i
+#                                                    gateway, US-68 servisi); ponovo posle novog servisa
 #   docker compose up --build -d     podiže sve; klijent je na https://localhost:3000
 #   docker compose ps                stanje i healthcheck
 #   docker compose logs -f users     logovi jednog servisa
@@ -11,7 +12,8 @@
 # - Spolja su dostupni SAMO klijent (port 3000) i gateway (port 8080). Servisi i
 #   baze su u internoj mreži "backend" (internal: true) i nemaju objavljene portove;
 #   klijent je samo u mreži "public" i do servisa ide preko gateway-a.
-# - Servisi se međusobno zovu po imenu iz ovog fajla (http://users:8081, mongo:27017...).
+# - Servisi se međusobno zovu po imenu iz ovog fajla, a servisi preko HTTPS-a (https://users:8081,
+#   US-68); baze po svom protokolu (mongo:27017...).
 # - Konfiguracija: <servis>/.env.example (obavezno) pa <servis>/.env (opciono,
 #   lokalne izmene); "environment:" ovde prepisuje samo adrese za Docker mrežu.
 # - Tajne zajedničke za više kontejnera (JWT, MinIO, Neo4j) dolaze iz root .env
@@ -44,11 +46,13 @@ services:
     environment:
       GATEWAY_PORT: "8080"
       JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret-at-least-32-chars}
-      USERS_SERVICE_URL: http://users:8081
-      FILES_SERVICE_URL: http://files:8082
-      NOTIFICATIONS_SERVICE_URL: http://notifications:8083
-      SHARING_SERVICE_URL: http://sharing:8084
-      ANALYTICS_SERVICE_URL: http://analytics:8085
+      # Servisi se zovu preko HTTPS-a (US-68); gateway veruje samo CA iz certs/.
+      USERS_SERVICE_URL: https://users:8081
+      FILES_SERVICE_URL: https://files:8082
+      NOTIFICATIONS_SERVICE_URL: https://notifications:8083
+      SHARING_SERVICE_URL: https://sharing:8084
+      ANALYTICS_SERVICE_URL: https://analytics:8085
+      GATEWAY_UPSTREAM_CA_FILE: /certs/ca.crt
       # HTTPS (US-67): sertifikat iz certs/ (go run ./cmd/devcert u api-gateway).
       GATEWAY_TLS_CERT_FILE: /certs/localhost.crt
       GATEWAY_TLS_KEY_FILE: /certs/localhost.key
@@ -101,7 +105,7 @@ services:
       USERS_MONGO_URI: mongodb://mongo:27017
       SMTP_HOST: mailhog
       SMTP_PORT: "1025"
-      FILES_SERVICE_URL: http://files:8082
+      FILES_SERVICE_URL: https://files:8082
       # Linkovi u mejlovima vode na klijent preko https (US-67), da token iz
       # linka nikad ne putuje nešifrovan.
       CONFIRM_URL_BASE: https://localhost:${CLIENT_PUBLIC_PORT:-3000}/potvrda
@@ -109,6 +113,11 @@ services:
       MAGIC_LINK_URL_BASE: https://localhost:${CLIENT_PUBLIC_PORT:-3000}/magicni-link
       JWT_SECRET: ${JWT_SECRET:-change-me-jwt-secret-at-least-32-chars}
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token-at-least-32-chars}
+      # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
+      TLS_CERT_FILE: /certs/users.crt
+      TLS_KEY_FILE: /certs/users.key
+      TLS_CA_FILE: /certs/ca.crt
+    volumes: ["./certs:/certs:ro"]
     expose: ["8081"]
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8081"] }
     depends_on:
@@ -128,8 +137,13 @@ services:
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:-change-me}
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-change-me-minio}
-      USERS_SERVICE_URL: http://users:8081
+      USERS_SERVICE_URL: https://users:8081
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token-at-least-32-chars}
+      # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
+      TLS_CERT_FILE: /certs/files.crt
+      TLS_KEY_FILE: /certs/files.key
+      TLS_CA_FILE: /certs/ca.crt
+    volumes: ["./certs:/certs:ro"]
     expose: ["8082"]
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8082"] }
     depends_on:
@@ -146,6 +160,11 @@ services:
     environment:
       NOTIFICATIONS_PORT: "8083"
       NOTIFICATIONS_CASSANDRA_HOSTS: cassandra:9042
+      # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
+      TLS_CERT_FILE: /certs/notifications.crt
+      TLS_KEY_FILE: /certs/notifications.key
+      TLS_CA_FILE: /certs/ca.crt
+    volumes: ["./certs:/certs:ro"]
     expose: ["8083"]
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8083"] }
     depends_on:
@@ -163,7 +182,12 @@ services:
       SHARING_NEO4J_URI: bolt://neo4j:7687
       SHARING_NEO4J_USER: neo4j
       SHARING_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-change-me-neo4j}
-      USERS_SERVICE_URL: http://users:8081
+      USERS_SERVICE_URL: https://users:8081
+      # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
+      TLS_CERT_FILE: /certs/sharing.crt
+      TLS_KEY_FILE: /certs/sharing.key
+      TLS_CA_FILE: /certs/ca.crt
+    volumes: ["./certs:/certs:ro"]
     expose: ["8084"]
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8084"] }
     depends_on:
@@ -179,7 +203,12 @@ services:
     environment:
       ANALYTICS_PORT: "8085"
       ANALYTICS_CASSANDRA_HOSTS: cassandra:9042
-      FILES_SERVICE_URL: http://files:8082
+      FILES_SERVICE_URL: https://files:8082
+      # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
+      TLS_CERT_FILE: /certs/analytics.crt
+      TLS_KEY_FILE: /certs/analytics.key
+      TLS_CA_FILE: /certs/ca.crt
+    volumes: ["./certs:/certs:ro"]
     expose: ["8085"]
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8085"] }
     depends_on:
