@@ -10,6 +10,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/config"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/handler"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/repository"
@@ -37,6 +38,13 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handler.Health(store))
 
+	// TLS izmedju servisa (US-68): sertifikat servera iz konfiguracije; bez njega HTTP.
+	tlsCfg, err := tlsutil.FromEnv()
+	if err != nil {
+		logger.Error("neispravna TLS konfiguracija (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           mux,
@@ -47,8 +55,8 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("sharing service started", "port", cfg.Port, "neo4j", cfg.Neo4j.URI)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Info("sharing service started", "port", cfg.Port, "neo4j", cfg.Neo4j.URI, "tls", tlsCfg.ServerEnabled())
+		if err := tlsCfg.Listen(srv, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
 		}

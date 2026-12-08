@@ -16,6 +16,7 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/services/notifications/internal/service"
 
 	"github.com/stefanbrmbota/file-storage-platform/pkg/reqlog"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 func main() {
@@ -47,6 +48,13 @@ func main() {
 	mux.HandleFunc("GET /notifications", handler.ListNotifications(notifications))
 	mux.HandleFunc("GET /notifications/unread-count", handler.UnreadCount(notifications))
 
+	// TLS izmedju servisa (US-68): sertifikat servera iz konfiguracije; bez njega HTTP.
+	tlsCfg, err := tlsutil.FromEnv()
+	if err != nil {
+		logger.Error("neispravna TLS konfiguracija (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           reqlog.RejectedInput(logger, mux),
@@ -58,8 +66,8 @@ func main() {
 
 	go func() {
 		logger.Info("notifications service started", "port", cfg.Port,
-			"cassandra_hosts", cfg.Cassandra.Hosts, "keyspace", cfg.Cassandra.Keyspace)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			"cassandra_hosts", cfg.Cassandra.Hosts, "keyspace", cfg.Cassandra.Keyspace, "tls", tlsCfg.ServerEnabled())
+		if err := tlsCfg.Listen(srv, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
 		}
