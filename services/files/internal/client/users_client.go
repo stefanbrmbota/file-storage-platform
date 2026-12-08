@@ -51,6 +51,13 @@ func NewUsersClient(baseURL, internalToken string, timeout time.Duration) *Users
 	}
 }
 
+// WithHTTPClient replaces the HTTP client (US-68): for calls over TLS with the
+// CA from the configuration (tlsutil.NewClient). It must have its own timeout.
+func (c *UsersClient) WithHTTPClient(h *http.Client) *UsersClient {
+	c.http = h
+	return c
+}
+
 // Reserve takes bytes from the user's free space before the upload starts.
 // The Users service does the check and the update atomically, so two uploads
 // at the same time can never both take the last free space.

@@ -39,6 +39,13 @@ func NewFilesClient(baseURL, internalToken string, timeout time.Duration) *Files
 	}
 }
 
+// WithHTTPClient zamenjuje HTTP klijenta (US-68): za pozive preko TLS-a sa CA iz
+// konfiguracije (tlsutil.NewClient). Klijent mora imati sopstveni timeout.
+func (c *FilesClient) WithHTTPClient(h *http.Client) *FilesClient {
+	c.http = h
+	return c
+}
+
 // CreateRootFolder traži od Files servisa korenski folder za korisnika (T-01.2).
 // Poziv je idempotentan: 201 (kreiran) i 200 (već postoji) su uspeh.
 func (c *FilesClient) CreateRootFolder(ctx context.Context, userID string) error {

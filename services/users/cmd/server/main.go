@@ -22,6 +22,8 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/service"
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/token"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
+
 	"github.com/stefanbrmbota/file-storage-platform/pkg/reqlog"
 )
 
@@ -88,7 +90,18 @@ func main() {
 		Password: cfg.SMTPPassword,
 		Timeout:  cfg.RequestTimeout,
 	}
-	filesClient := svcclient.NewFilesClient(cfg.FilesServiceURL, cfg.InternalToken, cfg.RequestTimeout)
+	// TLS izmedju servisa (US-68): sertifikat servera i CA za pozive iz konfiguracije.
+	tlsCfg, err := tlsutil.FromEnv()
+	if err != nil {
+		logger.Error("neispravna TLS konfiguracija (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	filesHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
+	if err != nil {
+		logger.Error("neispravan CA za pozive drugih servisa (TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	filesClient := svcclient.NewFilesClient(cfg.FilesServiceURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(filesHTTP)
 	confirmation := service.NewConfirmationService(userRepo, tokenRepo, mailer, filesClient, cfg.ConfirmationTTL, cfg.ConfirmURLBase)
 	registration := service.NewRegistrationService(userRepo, confirmation, params, cfg.DefaultQuotaBytes)
 
@@ -226,8 +239,8 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("users service started", "port", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Info("users service started", "port", cfg.Port, "tls", tlsCfg.ServerEnabled())
+		if err := tlsCfg.Listen(srv, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
 		}
