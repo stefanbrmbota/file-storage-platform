@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/client"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
@@ -110,5 +111,9 @@ func (s *FileService) UploadNewVersion(ctx context.Context, in NewVersionInput) 
 	file.Hash = hash
 	file.UpdatedAt = now
 	slog.Info("new file version uploaded", "fileId", file.ID, "size", file.Size)
+	s.events.emit(ctx, events.FileVersionUploaded, in.OwnerID, map[string]any{
+		"fileId": file.ID, "ownerId": file.OwnerID, "parentId": file.ParentID,
+		"size": file.Size, "contentType": file.ContentType,
+	})
 	return file, nil
 }

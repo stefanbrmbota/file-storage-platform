@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/client"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/objectstore"
@@ -51,6 +52,7 @@ type FileService struct {
 	objects ObjectStore
 	quota   QuotaClient
 	types   *FileTypePolicy
+	events  emitter // događaji na broker (US-46)
 	now     func() time.Time
 }
 
@@ -143,6 +145,10 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*model.File, 
 		}
 		return nil, err
 	}
+	s.events.emit(ctx, events.FileUploaded, in.OwnerID, map[string]any{
+		"fileId": file.ID, "ownerId": file.OwnerID, "parentId": file.ParentID,
+		"name": file.Name, "size": file.Size, "contentType": file.ContentType,
+	})
 	return file, nil
 }
 

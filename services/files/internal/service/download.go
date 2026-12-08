@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/objectstore"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
@@ -85,5 +86,8 @@ func (s *FileService) Download(ctx context.Context, userID, fileID string) (*Dow
 		_ = d.Close()
 		return nil, fmt.Errorf("download seek: %w", err)
 	}
+	s.events.emit(ctx, events.FileDownloaded, userID, map[string]any{
+		"fileId": file.ID, "ownerId": file.OwnerID,
+	})
 	return d, nil
 }

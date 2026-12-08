@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
 )
@@ -49,6 +50,9 @@ func (s *FolderService) RenameFolder(ctx context.Context, ownerID, folderID, nam
 	}
 	folder.Name = name
 	folder.UpdatedAt = now
+	s.events.emit(ctx, events.FolderRenamed, ownerID, map[string]any{
+		"folderId": folder.ID, "ownerId": folder.OwnerID, "name": folder.Name,
+	})
 	return folder, nil
 }
 
@@ -82,6 +86,9 @@ func (s *FolderService) RenameFile(ctx context.Context, ownerID, fileID, name st
 	}
 	file.Name = name
 	file.UpdatedAt = now
+	s.events.emit(ctx, events.FileRenamed, ownerID, map[string]any{
+		"fileId": file.ID, "ownerId": file.OwnerID, "name": file.Name,
+	})
 	return file, nil
 }
 

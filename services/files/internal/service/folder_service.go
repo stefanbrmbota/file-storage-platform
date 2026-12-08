@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
 )
@@ -48,6 +49,7 @@ type FolderService struct {
 	store  FolderStore
 	files  FileStore
 	shares ShareLister // nil: Sharing nije podešen (US-50, sadržaj bez spiska deljenja)
+	events emitter     // događaji na broker (US-46)
 	now    func() time.Time
 }
 
@@ -94,6 +96,9 @@ func (s *FolderService) Create(ctx context.Context, ownerID, name, parentID stri
 		}
 		return nil, err
 	}
+	s.events.emit(ctx, events.FolderCreated, ownerID, map[string]any{
+		"folderId": folder.ID, "ownerId": folder.OwnerID, "parentId": folder.ParentID, "name": folder.Name,
+	})
 	return folder, nil
 }
 
