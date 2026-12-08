@@ -1134,6 +1134,28 @@ preko HTTPS-a. Sertifikati dolaze iz konfiguracije, ne iz koda:
   rotacija sertifikata i raspodela sertifikata u Kubernetes-u (US-34). Interne
   rute i dalje štiti `X-Internal-Token` (O7).
 
+#### 5.4.2 Fallback: šta se dešava kad poziv ne uspe (US-50)
+
+Za svaki sinhroni poziv unapred je odlučeno šta pozivalac radi kad pozvani
+servis ne odgovori na vreme, ne radi ili vrati grešku (zahtev 2.6.3). Pravilo
+za izbor: ako odgovor odlučuje o **pravu pristupa ili o podacima** (kvota,
+identitet, opoziv tokena), zahtev se odbija (*fail closed*); ako odgovor samo
+**dopunjuje** prikaz, korisnik dobija ono što postoji, uz oznaku da deo nedostaje
+(*degradiran odgovor*). Klijent nikad ne dobija interne detalje greške.
+
+| # | Poziv | Kad ne uspe | Šta dobija korisnik | Gde u kodu |
+|---|---|---|---|---|
+| S1 | Users → Files `folders/root` | Token za potvrdu se vraća, nalog ostaje neaktivan. | `502` „servis je privremeno nedostupan“, može ponovo da klikne link (ruta je idempotentna). | `users/internal/service/confirmation.go` (`restore`) |
+| S3 | Files → Users `quota/reserve` | Ništa se ne upisuje u MinIO ni MongoDB (fail closed). | `503` + `Retry-After: 10` i poruka da pokuša kasnije. | `files/internal/handler/upload_handler.go` (`writeUploadError`) |
+| S3 | Files → Users `quota/release` | Upis je već uspeo ili je već odbijen; release ga ne menja. Bajtovi ostaju zauzeti, u log ide `fallback=quota_release_pending` sa `userId` i `bytes`, za ručno ili kasnije vraćanje (saga, E-12). | Originalan odgovor (uspeh ili prva greška). | `files/internal/service/upload.go` (`releaseQuota`) |
+| S4 | Sharing → Users `users/lookup` | Klijent vraća `ErrUsersUnavailable`; deljenje se ne upisuje. | `503` (ruta za deljenje još nije dodata, AP). | `sharing/internal/client/users_client.go` |
+| S6 | Gateway → Users `tokens/check` | Token se ne prihvata (fail closed). | `503`. | `api-gateway/internal/auth/auth.go` |
+| — | Gateway → bilo koji servis (proxy) | Zahtev se ne ponavlja. | `504` ako servis ne odgovori na vreme (`GATEWAY_UPSTREAM_TIMEOUT`), inače `502`; JSON `{"error": ...}`. | `api-gateway/internal/proxy/proxy.go` (`errorHandler`) |
+
+Posledica pravila: pad Users servisa zaustavlja otpremanje, ali pregled,
+preuzimanje i preimenovanje datoteka rade dalje, jer ne zovu Users. Files u
+Docker Compose-u zato ne zavisi od Users kontejnera (`depends_on`).
+
 ### 5.5 Asinhrona komunikacija (događaji)
 
 Format događaja i katalog su u sekcijama 4.1 i 4.2. Ovde je ista slika

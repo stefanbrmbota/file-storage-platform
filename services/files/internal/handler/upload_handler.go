@@ -111,13 +111,20 @@ func (h *Handler) uploadNewVersion(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, file)
 }
 
+// quotaRetryAfter is the Retry-After value (seconds) when the Users service
+// cannot reserve quota. A short outage (restart) is usually over by then.
+const quotaRetryAfter = "10"
+
 // writeUploadError maps upload errors to HTTP status codes.
 func writeUploadError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, service.ErrQuotaExceeded):
 		writeError(w, http.StatusInsufficientStorage, err.Error())
 	case errors.Is(err, service.ErrQuotaUnavailable):
-		slog.Error("upload refused, quota check failed", "err", err)
+		// Fallback (US-50): without a quota reservation nothing is written
+		// (fail closed). The client gets 503 and is told when to try again.
+		slog.Error("upload refused, quota check failed", "fallback", "fail_closed", "err", err)
+		w.Header().Set("Retry-After", quotaRetryAfter)
 		writeError(w, http.StatusServiceUnavailable, service.ErrQuotaUnavailable.Error())
 	case errors.Is(err, service.ErrInvalidSize):
 		writeError(w, http.StatusBadRequest, err.Error())

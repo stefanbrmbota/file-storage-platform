@@ -149,9 +149,15 @@ func (s *FileService) Upload(ctx context.Context, in UploadInput) (*model.File, 
 // Compensations run even if the user's request was cancelled, so they use a
 // context without the request's cancellation. Their errors are only logged:
 // the user already gets the original error.
+//
+// Fallback for quota/release (US-50): the user's answer does not depend on it,
+// so a failed release never turns a success into an error. The bytes stay
+// reserved and the log line (fallback=quota_release_pending, userId, bytes) is
+// what is needed to give them back by hand or later by the saga (E-12).
 func (s *FileService) releaseQuota(ctx context.Context, userID string, bytes int64) {
 	if err := s.quota.Release(context.WithoutCancel(ctx), userID, bytes); err != nil {
-		slog.Error("compensation: quota release failed", "userId", userID, "bytes", bytes, "err", err)
+		slog.Error("compensation: quota release failed",
+			"fallback", "quota_release_pending", "userId", userID, "bytes", bytes, "err", err)
 	}
 }
 
