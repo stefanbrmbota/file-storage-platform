@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/config"
+	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/handler"
+	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/repository"
 )
 
 func main() {
@@ -23,11 +25,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	// Povezivanje na Neo4j i pravljenje ogranicenja (T-36.1). Bez baze servis
+	// ne moze da radi, pa se ne pokrece.
+	store, err := repository.Connect(context.Background(), cfg.Neo4j, logger)
+	if err != nil {
+		logger.Error("neo4j nije dostupan", "err", err)
+		os.Exit(1)
+	}
+	defer func() { _ = store.Close(context.Background()) }()
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
-	})
+	mux.HandleFunc("GET /health", handler.Health(store))
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
@@ -39,7 +47,7 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("sharing service started", "port", cfg.Port)
+		logger.Info("sharing service started", "port", cfg.Port, "neo4j", cfg.Neo4j.URI)
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
