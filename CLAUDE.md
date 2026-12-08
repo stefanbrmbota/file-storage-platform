@@ -65,7 +65,7 @@ docker build -f api-gateway/Dockerfile -t fsp-gateway .
 ## Docker Compose (lokalno okruženje, US-33 / T-33.2, vlasnik AP)
 `docker-compose.yml` u root-u podiže klijenta (Angular), gateway, svih 5 servisa, MongoDB, Cassandru, Neo4j, MinIO i MailHog.
 
-HTTPS (US-67): klijent je na `https://localhost:3000`, gateway na `https://localhost:8080`. Pre prvog `docker compose up` napravi sertifikate u `certs/` (nisu u git-u) i jednom dodaj lokalni CA u poverene sertifikate (bez admin prava), pa restartuj pretraživač:
+HTTPS (US-67): klijent je na `https://localhost:3000`, gateway na `https://localhost:8080`. Servisi se međusobno zovu isto preko HTTPS-a (US-68, vidi dole). Pre prvog `docker compose up` napravi sertifikate u `certs/` (nisu u git-u) i jednom dodaj lokalni CA u poverene sertifikate (bez admin prava), pa restartuj pretraživač. `devcert` ne prepisuje postojeće fajlove i koristi postojeći CA, pa ga posle novog servisa samo pokreni ponovo (CA ne treba ponovo dodavati):
 ```
 cd api-gateway
 go run ./cmd/devcert
@@ -81,14 +81,15 @@ docker compose down
 
 Pravila kad menjaš servis ili compose:
 - Spolja su dostupni SAMO klijent (`localhost:3000`, mreža `public`, ne vidi servise), gateway (`localhost:8080`) i MailHog UI (`127.0.0.1:8025`, samo razvoj). Servisi i baze su u mreži `backend` (`internal: true`) i NE dobijaju `ports:`; ne dodavati ih.
-- U Docker mreži se ide po imenu servisa iz compose-a (`http://users:8081`, `mongo:27017`, `cassandra:9042`, `bolt://neo4j:7687`, `minio:9000`, `mailhog:1025`), ne `localhost`.
+- U Docker mreži se ide po imenu servisa iz compose-a (`https://users:8081`, `mongo:27017`, `cassandra:9042`, `bolt://neo4j:7687`, `minio:9000`, `mailhog:1025`), ne `localhost`. Servisi se zovu preko `https://`, jer je sertifikat izdat na ime servisa.
 - Konfiguracija servisa: `<servis>/.env.example` pa opciono `<servis>/.env`; `environment:` u compose-u prepisuje samo adrese za Docker mrežu. Nova env promenljiva ide u `.env.example` servisa, a u compose samo ako je adresa drugog kontejnera.
 - Tajne koje deli više kontejnera (`JWT_SECRET`, MinIO, Neo4j) su u root `.env` (šablon `.env.example` u root-u).
-- Healthcheck (T-33.3): svaki kontejner ga ima, a svaki `depends_on` koristi `condition: service_healthy`. Redosled je baze → servisi → gateway. Go image-i su distroless (bez curl-a i shell-a), pa se proverava programom `/app/healthcheck <port>` iz `pkg/healthcheck`, koji zove `GET /health`. Zato svaki Go servis MORA imati `GET /health`, a novi Dockerfile se pravi iz `docker/Dockerfile.template`, koji već gradi i kopira healthcheck.
+- TLS između servisa (US-68): svaki Go servis dobija u compose-u `TLS_CERT_FILE`, `TLS_KEY_FILE` i `TLS_CA_FILE` (`/certs/<servis>.crt`, `.key`, `/certs/ca.crt`) i montira `./certs:/certs:ro`. Novi servis se dodaje i u `serviceNames` u `api-gateway/cmd/devcert`. Server pokreće `tlsutil.FromEnv()` i `cfg.Listen(srv, logger)`, a pozive drugih servisa pravi klijent iz `tlsutil.NewClient(cfg.CAFile, timeout, logger)` (paket `pkg/tlsutil`), koji veruje samo našem CA i loguje neuspele TLS konekcije. Gateway koristi `GATEWAY_UPSTREAM_CA_FILE`.
+- Healthcheck (T-33.3): svaki kontejner ga ima, a svaki `depends_on` koristi `condition: service_healthy`. Redosled je baze → servisi → gateway. Go image-i su distroless (bez curl-a i shell-a), pa se proverava programom `/app/healthcheck <port>` iz `pkg/healthcheck`, koji zove `GET /health`. Kad je postavljen `TLS_CERT_FILE`, `/app/healthcheck` sam zove https i proverava sertifikat prema `TLS_CA_FILE`. Zato svaki Go servis MORA imati `GET /health`, a novi Dockerfile se pravi iz `docker/Dockerfile.template`, koji već gradi i kopira healthcheck.
 - Kad servis počne stvarno da koristi bazu ili drugi servis, dodaj taj kontejner u njegov `depends_on` sa `service_healthy`.
 - Podaci baza su u imenovanim volume-ima (`mongo-data`, `cassandra-data`, `neo4j-data`, `minio-data`) i ostaju posle `docker compose down`; briše ih samo `down -v`.
 - Git Bash na Windows-u: za `docker compose exec <servis> /app/...` prvo `export MSYS_NO_PATHCONV=1`, inače se putanja pretvori u Windows putanju.
-- Lokalni rad bez Docker-a (`go run ./cmd/server`) i dalje koristi `localhost` adrese iz `.env.example`.
+- Lokalni rad bez Docker-a (`go run ./cmd/server`) i dalje koristi `localhost` adrese iz `.env.example`, preko običnog HTTP-a (TLS promenljive su u `.env.example` zakomentarisane).
 
 ## Klijent (Angular, US-32, vlasnik AP)
 `client/` je Angular aplikacija na portu 3000; adresu gateway-a čita iz `/config.json` (u Docker-u ga pravi kontejner iz `GATEWAY_URL`, za `ng serve` je `client/public/config.json`). Iz `client/`:
