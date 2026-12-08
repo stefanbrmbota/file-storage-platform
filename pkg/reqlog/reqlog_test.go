@@ -48,6 +48,7 @@ func TestLogsRejectedInputWithoutSecrets(t *testing.T) {
 	want := map[string]any{
 		"level": "WARN", "route": "POST /login", "status": float64(400),
 		"reason": "email nije ispravan", "userId": "u1", "ip": "203.0.113.7",
+		"event": "validation_failed",
 	}
 	for k, v := range want {
 		if entry[k] != v {

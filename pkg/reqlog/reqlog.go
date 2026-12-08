@@ -23,6 +23,11 @@ import (
 // maxCapturedBody ograničava koliko se odgovora čuva da bi se pročitao razlog.
 const maxCapturedBody = 512
 
+// eventValidationFailed je vrednost polja "event" (US-70); ista kao
+// seclog.ValidationFailed. Paket ne uvozi seclog, da servisi ne bi morali da
+// dodaju njegov replace samo zbog ovoga.
+const eventValidationFailed = "validation_failed"
+
 // maxReasonLen ograničava dužinu razloga u logu.
 const maxReasonLen = 200
 
@@ -47,6 +52,7 @@ func RejectedInput(logger *slog.Logger, next http.Handler) http.Handler {
 			route = r.Method + " " + r.URL.Path
 		}
 		logger.Warn("neuspela validacija ulaza",
+			"event", eventValidationFailed,
 			"route", route,
 			"status", rec.status,
 			"reason", reason(rec.body.Bytes()),
