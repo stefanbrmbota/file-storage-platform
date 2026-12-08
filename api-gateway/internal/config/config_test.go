@@ -160,3 +160,24 @@ func TestRateLimits(t *testing.T) {
 		t.Fatalf("ocekivana greska za 0, dobijeno %v", err)
 	}
 }
+
+func TestUpstreamCAFile(t *testing.T) {
+	t.Setenv("GATEWAY_UPSTREAM_CA_FILE", "")
+	cfg, err := Load()
+	if err != nil || cfg.UpstreamCAFile != "" {
+		t.Fatalf("podrazumevano prazno: %q, err = %v", cfg.UpstreamCAFile, err)
+	}
+	t.Setenv("GATEWAY_UPSTREAM_CA_FILE", "/certs/ca.crt")
+	cfg, err = Load()
+	if err != nil || cfg.UpstreamCAFile != "/certs/ca.crt" {
+		t.Fatalf("iz env: %q, err = %v", cfg.UpstreamCAFile, err)
+	}
+}
+
+func TestHTTPSServiceURLIsAccepted(t *testing.T) {
+	t.Setenv("USERS_SERVICE_URL", "https://users:8081")
+	cfg, err := Load()
+	if err != nil || cfg.UsersURL.String() != "https://users:8081" {
+		t.Fatalf("users=%v err=%v", cfg.UsersURL, err)
+	}
+}
