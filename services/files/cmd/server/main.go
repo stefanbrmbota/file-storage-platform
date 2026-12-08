@@ -23,11 +23,13 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/events/natsbus"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/reqlog"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// Bezbednosni log (US-70): nivo INFO, maskirane lozinke/tokeni/OTP, bez stack trace-a.
+	logger := seclog.NewLogger(os.Stdout)
 	slog.SetDefault(logger)
 	cfg := config.Load()
 
@@ -124,7 +126,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           reqlog.RejectedInput(logger, handler.New(folders, files, cfg.MaxUploadBytes).WithInternalToken(cfg.InternalToken).Routes()),
+		Handler:           seclog.Recover(logger, reqlog.RejectedInput(logger, handler.New(folders, files, cfg.MaxUploadBytes).WithInternalToken(cfg.InternalToken).Routes())),
 		ReadHeaderTimeout: 5 * time.Second,
 		// Uploads (and later downloads) of big files take time. WriteTimeout
 		// counts from the end of the request headers to the end of the
