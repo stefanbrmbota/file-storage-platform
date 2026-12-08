@@ -183,6 +183,7 @@ services:
       SHARING_NEO4J_USER: neo4j
       SHARING_NEO4J_PASSWORD: ${NEO4J_PASSWORD:-change-me-neo4j}
       USERS_SERVICE_URL: https://users:8081
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token-at-least-32-chars}
       # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
       TLS_CERT_FILE: /certs/sharing.crt
       TLS_KEY_FILE: /certs/sharing.key
@@ -192,6 +193,7 @@ services:
     healthcheck: { <<: *go-health, test: ["CMD", "/app/healthcheck", "8084"] }
     depends_on:
       neo4j: { condition: service_healthy }
+      users: { condition: service_healthy }
 
   analytics:
     <<: *go-service

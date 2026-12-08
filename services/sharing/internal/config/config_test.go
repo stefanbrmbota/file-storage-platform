@@ -8,10 +8,13 @@ import (
 
 func clearEnv(t *testing.T) {
 	for _, k := range []string{"SHARING_PORT", "SHARING_NEO4J_URI", "SHARING_NEO4J_USER", "SHARING_NEO4J_PASSWORD",
-		"SHARING_NEO4J_TIMEOUT", "SHARING_NEO4J_STARTUP_TIMEOUT"} {
+		"SHARING_NEO4J_TIMEOUT", "SHARING_NEO4J_STARTUP_TIMEOUT", "USERS_SERVICE_URL", "SHARING_REQUEST_TIMEOUT"} {
 		t.Setenv(k, "")
 	}
+	t.Setenv("INTERNAL_TOKEN", testInternalToken)
 }
+
+const testInternalToken = "interni-token-interni-token-interni-1"
 
 func TestDefaults(t *testing.T) {
 	clearEnv(t)
@@ -24,6 +27,26 @@ func TestDefaults(t *testing.T) {
 		Timeout: 5 * time.Second, StartupTimeout: 60 * time.Second}
 	if cfg.Port != "8084" || cfg.Neo4j != want {
 		t.Errorf("cfg = %+v", cfg)
+	}
+	if cfg.UsersURL != "http://localhost:8081" || cfg.RequestTimeout != 5*time.Second || cfg.InternalToken != testInternalToken {
+		t.Errorf("users=%q timeout=%v", cfg.UsersURL, cfg.RequestTimeout)
+	}
+}
+
+func TestInternalTokenRules(t *testing.T) {
+	clearEnv(t)
+	t.Setenv("SHARING_NEO4J_PASSWORD", "x")
+	t.Setenv("INTERNAL_TOKEN", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "INTERNAL_TOKEN") {
+		t.Errorf("bez tokena: %v", err)
+	}
+	t.Setenv("INTERNAL_TOKEN", "kratak-token")
+	_, err := Load()
+	if err == nil || !strings.Contains(err.Error(), "INTERNAL_TOKEN") {
+		t.Errorf("kratak token: %v", err)
+	}
+	if err != nil && strings.Contains(err.Error(), "kratak-token") {
+		t.Errorf("greska otkriva token: %v", err)
 	}
 }
 
@@ -42,6 +65,8 @@ func TestInvalidValues(t *testing.T) {
 		"uri bez hosta":   {"SHARING_NEO4J_URI", "bolt://"},
 		"timeout":         {"SHARING_NEO4J_TIMEOUT", "abc"},
 		"startup timeout": {"SHARING_NEO4J_STARTUP_TIMEOUT", "0s"},
+		"users url":       {"USERS_SERVICE_URL", "users:8081"},
+		"request timeout": {"SHARING_REQUEST_TIMEOUT", "x"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
