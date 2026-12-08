@@ -20,6 +20,8 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/repository"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/service"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events/natsbus"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/reqlog"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
@@ -102,6 +104,23 @@ func main() {
 	}
 	files := service.NewFileService(folders, fileRepo, objects, users).
 		WithFileTypes(service.NewFileTypePolicy(cfg.AllowedExtensions))
+
+	// Message broker (US-46). Files se pokreće i kad broker ne radi: veza i tok
+	// FILES_EVENTS se prave u pozadini, a do tada se neposlati događaji loguju.
+	var bus *natsbus.Bus
+	if cfg.NatsURL != "" {
+		bus, err = natsbus.Connect(natsbus.Config{URL: cfg.NatsURL, Token: cfg.NatsToken, Name: "files"}, logger)
+		if err != nil {
+			logger.Error("invalid broker configuration (NATS_URL)", "err", err)
+			os.Exit(1)
+		}
+		defer bus.Close()
+		bus.EnsureStreamInBackground(context.Background(), events.SourceFiles, 5*time.Second)
+		folders.WithEvents(bus)
+		files.WithEvents(bus)
+	} else {
+		logger.Warn("NATS_URL is not set: events are not published")
+	}
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

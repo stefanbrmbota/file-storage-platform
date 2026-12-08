@@ -31,6 +31,10 @@ type Config struct {
 	// SharingTimeout je rok poziva Sharing servisa. Kratak je, jer spisak
 	// deljenja samo dopunjuje prikaz i ne sme da uspori sadržaj foldera.
 	SharingTimeout time.Duration
+	// NatsURL je adresa message brokera (US-46); prazno = događaji se ne šalju.
+	NatsURL string
+	// NatsToken je tajna za prijavu na broker; nikad se ne loguje.
+	NatsToken      string
 	MaxUploadBytes int64
 	// AllowedExtensions je whitelist ekstenzija za otpremanje (US-65); prazno = svi poznati tipovi.
 	AllowedExtensions []string
@@ -52,6 +56,8 @@ func Load() Config {
 		QuotaReleaseTimeout: getDuration("FILES_QUOTA_RELEASE_TIMEOUT", 10*time.Second),
 		SharingServiceURL:   os.Getenv("SHARING_SERVICE_URL"),
 		SharingTimeout:      getDuration("FILES_SHARING_TIMEOUT", 2*time.Second),
+		NatsURL:             os.Getenv("NATS_URL"),
+		NatsToken:           os.Getenv("NATS_TOKEN"),
 		MaxUploadBytes:      getInt64("FILES_MAX_UPLOAD_BYTES", 100<<20), // 100 MB
 		AllowedExtensions:   strings.Split(os.Getenv("FILES_ALLOWED_EXTENSIONS"), ","),
 	}
