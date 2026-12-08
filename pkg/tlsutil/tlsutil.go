@@ -148,26 +148,33 @@ func LogFailures(next http.RoundTripper, logger *slog.Logger) http.RoundTripper 
 }
 
 // NewTransport vraća transport za pozive drugih servisa. Ako je caFile zadat,
-// veruje se samo tom CA; neuspele TLS konekcije se loguju. Koristi ga NewClient.
+// veruje se samo tom CA; neuspele TLS konekcije se loguju. Konekcije i rokovi
+// su podešeni po DefaultPool (US-49). Koristi ga NewClient.
 func NewTransport(caFile string, logger *slog.Logger) (http.RoundTripper, error) {
-	base := http.DefaultTransport.(*http.Transport).Clone()
-	cfg, err := ClientTLSConfig(caFile)
+	base, err := newPooledTransport(caFile, DefaultPool)
 	if err != nil {
 		return nil, err
-	}
-	if cfg != nil {
-		base.TLSClientConfig = cfg
 	}
 	return LogFailures(base, logger), nil
 }
 
-// NewClient vraća HTTP klijent sa rokom za ceo zahtev (timeout) i transportom iz NewTransport.
+// NewClient vraća HTTP klijent sa rokom za ceo zahtev (timeout) i transportom
+// podešenim po DefaultPool. Rok važi za ceo poziv: konekciju, slanje, čekanje
+// odgovora i čitanje tela. Čekanje na zaglavlja odgovora nije duže od njega, pa
+// rok iz konfiguracije servisa (npr. FILES_REQUEST_TIMEOUT) važi i kad je veći
+// od podrazumevanog. Pozivalac uz to svakom pozivu daje i svoj rok
+// (context.WithTimeout, zahtev 2.6.2).
 func NewClient(caFile string, timeout time.Duration, logger *slog.Logger) (*http.Client, error) {
-	tr, err := NewTransport(caFile, logger)
+	if timeout <= 0 {
+		return nil, errors.New("http klijent: timeout mora biti veci od nule")
+	}
+	p := DefaultPool
+	p.ResponseHeaderTimeout = timeout
+	base, err := newPooledTransport(caFile, p)
 	if err != nil {
 		return nil, err
 	}
-	return &http.Client{Timeout: timeout, Transport: tr}, nil
+	return &http.Client{Timeout: timeout, Transport: LogFailures(base, logger)}, nil
 }
 
 // ---- odlazne konekcije -------------------------------------------------------
