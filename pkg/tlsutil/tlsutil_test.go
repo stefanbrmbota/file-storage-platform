@@ -435,3 +435,16 @@ func TestLogFailures_WrapsCallersOwnTransport(t *testing.T) {
 		t.Errorf("log: %s", logs.String())
 	}
 }
+
+// Zapis neuspele TLS konekcije nosi event=tls_failure (US-70), a ErrorLog ga pravi i za servere van Serve.
+func TestErrorLogWritesTLSFailureEvent(t *testing.T) {
+	var buf bytes.Buffer
+	l := ErrorLog(slog.New(slog.NewJSONHandler(&buf, nil)))
+	l.Printf("http: TLS handshake error from 10.1.2.3:5555: remote error: tls: bad certificate")
+	out := buf.String()
+	for _, want := range []string{`"msg":"neuspela TLS konekcija"`, `"event":"tls_failure"`, `"direction":"inbound"`, `"peer":"10.1.2.3"`, `"reason":"bad_certificate"`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("nedostaje %s: %s", want, out)
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/config"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 // tlsConfig je TLS gateway-a (US-67): najmanje TLS 1.2, a za TLS 1.2 samo
@@ -28,12 +29,15 @@ func tlsConfig() *tls.Config {
 	}
 }
 
-// listen pokrece server: preko HTTPS-a ako je TLS podesen, inace HTTP.
-func listen(srv *http.Server, t config.TLS) error {
+// listen pokrece server: preko HTTPS-a ako je TLS podesen, inace HTTP. Neuspela
+// TLS rukovanja (US-70) idu u strukturisan zapis "neuspela TLS konekcija" sa
+// event=tls_failure, umesto u neformatiran ispis net/http servera.
+func listen(srv *http.Server, t config.TLS, logger *slog.Logger) error {
 	if !t.Enabled() {
 		return srv.ListenAndServe()
 	}
 	srv.TLSConfig = tlsConfig()
+	srv.ErrorLog = tlsutil.ErrorLog(logger)
 	return srv.ListenAndServeTLS(t.CertFile, t.KeyFile)
 }
 

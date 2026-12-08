@@ -17,11 +17,13 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/ratelimit"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/routes"
 	"github.com/stefanbrmbota/file-storage-platform/api-gateway/internal/secheaders"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// Bezbednosni log (US-70): nivo INFO, maskirane lozinke/tokeni/OTP, bez stack trace-a.
+	logger := seclog.NewLogger(os.Stdout)
 	slog.SetDefault(logger)
 
 	cfg, err := config.Load()
@@ -51,8 +53,8 @@ func main() {
 	}
 	authenticator := auth.New(cfg.JWTSecret, cfg.UsersURL, cfg.AuthTimeout, logger).WithTransport(authTransport)
 	// Ogranicenje broja zahteva (US-63): javne rute po IP adresi, zasticene po korisniku.
-	publicLimit := ratelimit.New(cfg.RateLimitPublicPerMin)
-	userLimit := ratelimit.New(cfg.RateLimitUserPerMin)
+	publicLimit := ratelimit.New(cfg.RateLimitPublicPerMin).WithLogger(logger)
+	userLimit := ratelimit.New(cfg.RateLimitUserPerMin).WithLogger(logger)
 	limits := routes.Limits{
 		Public: func(h http.Handler) http.Handler { return publicLimit.Middleware(ratelimit.ByIP, h) },
 		User:   func(h http.Handler) http.Handler { return userLimit.Middleware(ratelimit.ByUser, h) },
@@ -77,6 +79,8 @@ func main() {
 
 	// Bezbednosna zaglavlja na svakom odgovoru, i na greskama (US-62, T-62.1).
 	var handler http.Handler = secheaders.Middleware(cors.Middleware(cfg.CORSAllowedOrigins, mux))
+	// Panic u obradi zahteva: 500 bez detalja i bez stack trace-a u logu (US-70).
+	handler = seclog.Recover(logger, handler)
 	if tlsCfg.Enabled() {
 		handler = secheaders.HSTS(handler)
 		// Healthcheck kontejnera ne zna za sertifikat, pa ima svoj HTTP port na 127.0.0.1.
@@ -98,7 +102,7 @@ func main() {
 			"rate_limit_public_per_min", cfg.RateLimitPublicPerMin,
 			"rate_limit_user_per_min", cfg.RateLimitUserPerMin,
 			"tls", tlsCfg.Enabled(), "upstream_ca", cfg.UpstreamCAFile != "")
-		if err := listen(srv, tlsCfg); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := listen(srv, tlsCfg, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
 		}

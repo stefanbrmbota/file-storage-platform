@@ -48,6 +48,10 @@ const (
 // logMessage je poruka kojom se beleži svaka neuspela TLS konekcija.
 const logMessage = "neuspela TLS konekcija"
 
+// eventTLSFailure je vrednost polja "event" (US-70); ista kao seclog.TLSFailure.
+// Ovaj paket ne uvozi seclog, da servisi ne bi morali da dodaju njegov replace.
+const eventTLSFailure = "tls_failure"
+
 // Config su putanje do sertifikata iz konfiguracije.
 type Config struct {
 	CertFile string
@@ -117,8 +121,15 @@ func (c Config) Serve(srv *http.Server, ln net.Listener, logger *slog.Logger) er
 		return srv.Serve(ln)
 	}
 	srv.TLSConfig = ServerTLSConfig()
-	srv.ErrorLog = log.New(handshakeWriter{logger: orDefault(logger)}, "", 0)
+	srv.ErrorLog = ErrorLog(logger)
 	return srv.ServeTLS(ln, c.CertFile, c.KeyFile)
+}
+
+// ErrorLog vraća log za http.Server.ErrorLog: TLS greške rukovanja postaju
+// zapis "neuspela TLS konekcija", ostale greške servera opšte upozorenje.
+// Za servere koji sami pozivaju ListenAndServeTLS (gateway).
+func ErrorLog(logger *slog.Logger) *log.Logger {
+	return log.New(handshakeWriter{logger: orDefault(logger)}, "", 0)
 }
 
 // ClientTLSConfig vraća TLS podešavanje klijenta: ako je caFile zadat, veruje se
@@ -188,7 +199,7 @@ func (t loggingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(r)
 	if err != nil {
 		if reason, ok := tlsFailure(err); ok {
-			t.logger.Warn(logMessage, "direction", "outbound", "peer", r.URL.Host, "reason", reason)
+			t.logger.Warn(logMessage, "event", eventTLSFailure, "direction", "outbound", "peer", r.URL.Host, "reason", reason)
 		}
 	}
 	return resp, err
@@ -232,7 +243,7 @@ type handshakeWriter struct{ logger *slog.Logger }
 func (w handshakeWriter) Write(p []byte) (int, error) {
 	msg := strings.TrimSpace(string(p))
 	if m := handshakeRE.FindStringSubmatch(msg); m != nil {
-		w.logger.Warn(logMessage, "direction", "inbound", "peer", hostOnly(m[1]), "reason", classify(m[2]))
+		w.logger.Warn(logMessage, "event", eventTLSFailure, "direction", "inbound", "peer", hostOnly(m[1]), "reason", classify(m[2]))
 	} else {
 		w.logger.Warn("greska http servera", "poruka", truncate(msg, 200))
 	}
