@@ -6,6 +6,7 @@ require (
 	github.com/apache/cassandra-gocql-driver/v2 v2.1.2
 	github.com/stefanbrmbota/file-storage-platform/pkg/envconfig v0.0.0
 	github.com/stefanbrmbota/file-storage-platform/pkg/reqlog v0.0.0
+	github.com/stefanbrmbota/file-storage-platform/pkg/seclog v0.0.0
 )
 
 require (
@@ -18,3 +19,5 @@ replace github.com/stefanbrmbota/file-storage-platform/pkg/envconfig => ../../pk
 replace github.com/stefanbrmbota/file-storage-platform/pkg/reqlog => ../../pkg/reqlog
 
 replace github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil => ../../pkg/tlsutil
+
+replace github.com/stefanbrmbota/file-storage-platform/pkg/seclog => ../../pkg/seclog

@@ -4,9 +4,11 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/client"
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/service"
 )
@@ -57,8 +59,23 @@ const MinInternalTokenLen = 32
 func requireInternalToken(token string, next http.Handler) http.Handler {
 	want := sha256.Sum256([]byte(token))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got := sha256.Sum256([]byte(r.Header.Get(client.InternalTokenHeader)))
+		supplied := r.Header.Get(client.InternalTokenHeader)
+		got := sha256.Sum256([]byte(supplied))
 		if len(token) < MinInternalTokenLen || subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+			reason := "invalid_internal_token"
+			switch {
+			case len(token) < MinInternalTokenLen:
+				reason = "internal_token_not_configured"
+			case supplied == "":
+				reason = "missing_internal_token"
+			}
+			// US-70: vrednost zaglavlja se ne loguje.
+			seclog.Warn(slog.Default(), seclog.TokenRejected, "token odbijen",
+				"reason", reason,
+				"ip", seclog.ClientIP(r),
+				"method", r.Method,
+				"path", seclog.Path(r),
+			)
 			writeError(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}

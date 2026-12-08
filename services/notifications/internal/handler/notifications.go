@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/notifications/internal/service"
 )
 
@@ -86,6 +87,17 @@ func UnreadCount(l Lister) http.HandlerFunc {
 func currentUser(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := strings.TrimSpace(r.Header.Get(HeaderUserID))
 	if id == "" || len(id) > maxUserIDLen {
+		// US-70: zahtev bez identiteta nije prosao kroz gateway; vrednost zaglavlja se ne loguje.
+		reason := "missing_identity"
+		if id != "" {
+			reason = "invalid_identity"
+		}
+		seclog.Warn(slog.Default(), seclog.AccessDenied, "pristup odbijen",
+			"reason", reason,
+			"ip", seclog.ClientIP(r),
+			"method", r.Method,
+			"path", seclog.Path(r),
+		)
 		writeError(w, http.StatusUnauthorized, "unauthorized")
 		return "", false
 	}

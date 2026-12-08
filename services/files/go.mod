@@ -7,6 +7,7 @@ require (
 	github.com/minio/minio-go/v7 v7.0.84
 	github.com/stefanbrmbota/file-storage-platform/pkg/events v0.0.0
 	github.com/stefanbrmbota/file-storage-platform/pkg/reqlog v0.0.0
+	github.com/stefanbrmbota/file-storage-platform/pkg/seclog v0.0.0
 	github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil v0.0.0
 	go.mongodb.org/mongo-driver/v2 v2.3.0
 )
@@ -41,3 +42,5 @@ replace github.com/stefanbrmbota/file-storage-platform/pkg/reqlog => ../../pkg/r
 replace github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil => ../../pkg/tlsutil
 
 replace github.com/stefanbrmbota/file-storage-platform/pkg/events => ../../pkg/events
+
+replace github.com/stefanbrmbota/file-storage-platform/pkg/seclog => ../../pkg/seclog
