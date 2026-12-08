@@ -48,19 +48,24 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Users servis (S4): clan grupe se dodaje po mejlu (T-36.3, T-36.4).
-	usersHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
+	// HTTPS klijent za pozive drugih servisa (US-68), deljen za Users i Files.
+	// Users servis (S4): clan grupe i primalac deljenja se traze po mejlu.
+	servicesHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
 	if err != nil {
 		logger.Error("neispravan TLS_CA_FILE", "err", err)
 		os.Exit(1)
 	}
-	users := client.NewUsersClient(cfg.UsersURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(usersHTTP)
+	users := client.NewUsersClient(cfg.UsersURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(servicesHTTP)
 	groups := service.NewGroups(store).WithUsers(users)
+
+	// Files servis (S8): vlasnik, ime i tip resursa pre deljenja (T-37.1).
+	files := client.NewFilesClient(cfg.FilesURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(servicesHTTP)
+	resources := service.NewResources(files, store, client.ErrResourceNotFound)
+	shares := service.NewShares(store, resources, users)
 
 	// Broker (US-46): Sharing salje share.granted i share.revoked (T-37.3).
 	// Servis se pokrece i kad broker ne radi: veza i tok SHARING_EVENTS se prave
-	// u pozadini, a do tada se neposlati dogadjaji loguju. Dogadjaje salje
-	// service.Shares (WithEvents), koji se povezuje sa rutama za deljenje (T-37.4).
+	// u pozadini, a do tada se neposlati dogadjaji loguju.
 	if cfg.NatsURL != "" {
 		bus, err := natsbus.Connect(natsbus.Config{URL: cfg.NatsURL, Token: cfg.NatsToken, Name: "sharing"}, logger)
 		if err != nil {
@@ -69,6 +74,7 @@ func main() {
 		}
 		defer bus.Close()
 		bus.EnsureStreamInBackground(context.Background(), events.SourceSharing, 5*time.Second)
+		shares.WithEvents(bus)
 	} else {
 		logger.Warn("NATS_URL nije postavljen: dogadjaji deljenja se ne salju")
 	}
@@ -76,6 +82,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handler.Health(store))
 	handler.RegisterGroups(mux, groups)
+	handler.RegisterShares(mux, shares)
+	handler.RegisterInternal(mux, shares, cfg.InternalToken)
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,

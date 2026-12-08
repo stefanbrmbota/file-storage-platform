@@ -16,12 +16,15 @@ const (
 
 // Share je jedno deljenje: veza (:User|:Group)-[:HAS_ACCESS]->(:Resource).
 type Share struct {
-	ResourceID  string    `json:"resourceId"`
-	GranteeType string    `json:"granteeType"`
-	GranteeID   string    `json:"granteeId"`
-	Permission  string    `json:"permission"`
-	GrantedBy   string    `json:"grantedBy"`
-	GrantedAt   time.Time `json:"grantedAt"`
+	ResourceID  string `json:"resourceId"`
+	GranteeType string `json:"granteeType"`
+	GranteeID   string `json:"granteeId"`
+	// Email je mejl kojim je vlasnik podelio resurs korisniku (samo za
+	// prikaz vlasniku; nikad ne ide u dogadjaj).
+	Email      string    `json:"email,omitempty"`
+	Permission string    `json:"permission"`
+	GrantedBy  string    `json:"grantedBy"`
+	GrantedAt  time.Time `json:"grantedAt"`
 	// GroupName je naziv grupe kad je deljeno sa grupom.
 	GroupName string `json:"groupName,omitempty"`
 	// ViaResourceID je folder iznad resursa preko kog je pravo nasledjeno;

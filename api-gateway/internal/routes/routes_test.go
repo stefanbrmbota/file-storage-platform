@@ -85,7 +85,8 @@ func TestRoutesReachServiceWithoutPrefix(t *testing.T) {
 		{"DELETE", "/api/files/d1", Files, "/files/d1"},
 		{"GET", "/api/search", Files, "/search"},
 		{"POST", "/api/shares", Sharing, "/shares"},
-		{"DELETE", "/api/shares/r1/u2", Sharing, "/shares/r1/u2"},
+		{"DELETE", "/api/shares/r1/users/u2", Sharing, "/shares/r1/users/u2"},
+		{"DELETE", "/api/shares/r1/groups/g1", Sharing, "/shares/r1/groups/g1"},
 		{"GET", "/api/shares/with-me", Sharing, "/shares/with-me"},
 		{"GET", "/api/shares/r1", Sharing, "/shares/r1"},
 		{"POST", "/api/groups", Sharing, "/groups"},
@@ -190,6 +191,9 @@ func TestUnknownAndInternalRoutesReturn404(t *testing.T) {
 		{"PUT", "/api/groups/g1"},       // pogresna metoda
 		{"DELETE", "/api/groups/g1"},    // brisanje grupe nije deo US-36
 		{"POST", "/api/internal/users/lookup"},
+		{"GET", "/api/internal/resources/r1/shares"},
+		{"DELETE", "/api/shares/r1/u2"},    // ukidanje mora reci da li je korisnik ili grupa
+		{"PUT", "/api/shares/r1/users/u2"}, // pogresna metoda
 	}
 	for _, c := range cases {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {

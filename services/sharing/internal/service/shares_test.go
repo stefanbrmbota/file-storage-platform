@@ -277,6 +277,33 @@ func TestSharesOfOnlyForOwner(t *testing.T) {
 	}
 }
 
+func TestListSharesOnlyForOwner(t *testing.T) {
+	f := newSharesFixture()
+	// Vlasnik vidi listu i za resurs koji jos nije u grafu (provera preko Files-a).
+	list, err := f.s.ListShares(ctx, "ana", "cv")
+	if err != nil || len(list) != 0 || f.files.calls != 1 {
+		t.Fatalf("nedeljen resurs: %+v, err = %v, Files pozvan %d puta", list, err, f.files.calls)
+	}
+	_, _ = f.s.Grant(ctx, "ana", "f1", Target{UserID: "marko"}, "READ")
+	calls := f.files.calls
+	if list, err = f.s.ListShares(ctx, "ana", "f1"); err != nil || len(list) != 1 || f.files.calls != calls {
+		t.Errorf("vlasnik: %+v, err = %v (resurs u grafu ne treba da zove Files)", list, err)
+	}
+	f.repo.access["marko"] = map[string]string{"f1": model.PermissionRead}
+	if _, err := f.s.ListShares(ctx, "marko", "f1"); !errors.Is(err, ErrNotOwner) {
+		t.Errorf("korisnik kome je podeljeno: %v, ocekivano ErrNotOwner", err)
+	}
+	if _, err := f.s.ListShares(ctx, "zoran", "f1"); !errors.Is(err, ErrResourceNotFound) {
+		t.Errorf("stranac: %v, ocekivano ErrResourceNotFound", err)
+	}
+	if _, err := f.s.ListShares(ctx, "ana", "nema"); !errors.Is(err, ErrResourceNotFound) {
+		t.Errorf("nepostojeci resurs: %v", err)
+	}
+	if _, err := f.s.ListShares(ctx, "", "f1"); !errors.Is(err, ErrMissingUser) {
+		t.Errorf("bez korisnika: %v", err)
+	}
+}
+
 func TestAccessAndSharedWithMe(t *testing.T) {
 	f := newSharesFixture()
 	_, _ = f.s.Grant(ctx, "ana", "f1", Target{UserID: "marko"}, "READ")
