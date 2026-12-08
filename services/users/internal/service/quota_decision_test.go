@@ -161,6 +161,9 @@ func TestQuotaDecisionApprove_LogsAdminActivity(t *testing.T) {
 		t.Fatalf("zapisa: %d, ocekivano 1: %s", len(logs), e.log.String())
 	}
 	l := logs[0]
+	if l["event"] != "admin_action" {
+		t.Errorf("zapis nema event=admin_action: %v", l)
+	}
 	if l["action"] != "quota_request_approved" || l["adminId"] != "admin" || l["requestId"] != "r1" || l["userId"] != "user" ||
 		l["previousQuotaBytes"] != float64(gib) || l["newQuotaBytes"] != float64(5*gib) {
 		t.Errorf("zapis: %v", l)

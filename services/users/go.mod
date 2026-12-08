@@ -11,6 +11,7 @@ require (
 require (
 	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/stefanbrmbota/file-storage-platform/pkg/reqlog v0.0.0
+	github.com/stefanbrmbota/file-storage-platform/pkg/seclog v0.0.0
 	github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil v0.0.0
 	github.com/xdg-go/scram v1.4.0 // indirect
 	github.com/xdg-go/stringprep v1.0.4 // indirect
@@ -21,5 +22,7 @@ require (
 )
 
 replace github.com/stefanbrmbota/file-storage-platform/pkg/reqlog => ../../pkg/reqlog
+
+replace github.com/stefanbrmbota/file-storage-platform/pkg/seclog => ../../pkg/seclog
 
 replace github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil => ../../pkg/tlsutil

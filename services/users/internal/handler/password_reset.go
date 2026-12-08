@@ -110,6 +110,7 @@ func PasswordResetConfirmHandler(p PasswordResetter) http.HandlerFunc {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, service.ErrInvalidToken):
+			logTokenRejected(r, "invalid_reset_link", "")
 			writeError(w, http.StatusBadRequest, "link je nevažeći, istekao ili je već iskorišćen")
 		case errors.As(err, &rules):
 			writeError(w, http.StatusBadRequest, "neispravan zahtev: "+strings.Join(rules.Problems, "; "))

@@ -29,8 +29,14 @@ func RequireInternalToken(token string) (func(http.Handler) http.Handler, error)
 	want := sha256.Sum256([]byte(token))
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			got := sha256.Sum256([]byte(r.Header.Get(InternalTokenHeader)))
+			supplied := r.Header.Get(InternalTokenHeader)
+			got := sha256.Sum256([]byte(supplied))
 			if subtle.ConstantTimeCompare(got[:], want[:]) != 1 {
+				reason := "invalid_internal_token"
+				if supplied == "" {
+					reason = "missing_internal_token"
+				}
+				logTokenRejected(r, reason, "") // US-70; vrednost tokena se ne loguje
 				writeError(w, http.StatusUnauthorized, "neovlašćen pristup")
 				return
 			}
