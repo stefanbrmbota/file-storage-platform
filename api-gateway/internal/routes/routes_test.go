@@ -88,6 +88,11 @@ func TestRoutesReachServiceWithoutPrefix(t *testing.T) {
 		{"DELETE", "/api/shares/r1/u2", Sharing, "/shares/r1/u2"},
 		{"GET", "/api/shares/with-me", Sharing, "/shares/with-me"},
 		{"GET", "/api/shares/r1", Sharing, "/shares/r1"},
+		{"POST", "/api/groups", Sharing, "/groups"},
+		{"GET", "/api/groups", Sharing, "/groups"},
+		{"GET", "/api/groups/g1", Sharing, "/groups/g1"},
+		{"POST", "/api/groups/g1/members", Sharing, "/groups/g1/members"},
+		{"DELETE", "/api/groups/g1/members/u2", Sharing, "/groups/g1/members/u2"},
 		{"GET", "/api/notifications", Notifications, "/notifications"},
 		{"GET", "/api/notifications/unread-count", Notifications, "/notifications/unread-count"},
 		{"POST", "/api/notifications/n1/read", Notifications, "/notifications/n1/read"},
@@ -138,7 +143,7 @@ func TestAccessLevels(t *testing.T) {
 				want = "admin"
 			}
 			method, path, _ := strings.Cut(rt.Pattern, " ")
-			path = strings.NewReplacer("{id}", "x", "{resourceId}", "r", "{granteeId}", "g").Replace(path)
+			path = strings.NewReplacer("{id}", "x", "{resourceId}", "r", "{granteeId}", "g", "{groupId}", "g1", "{userId}", "u2").Replace(path)
 
 			mux, _ := newMux(t)
 			rec := httptest.NewRecorder()
@@ -182,6 +187,9 @@ func TestUnknownAndInternalRoutesReturn404(t *testing.T) {
 		{"GET", "/folders/f1/contents"}, // bez /api
 		{"GET", "/api/auth/register"},   // pogresna metoda
 		{"DELETE", "/api/folders"},      // pogresna metoda
+		{"PUT", "/api/groups/g1"},       // pogresna metoda
+		{"DELETE", "/api/groups/g1"},    // brisanje grupe nije deo US-36
+		{"POST", "/api/internal/users/lookup"},
 	}
 	for _, c := range cases {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {

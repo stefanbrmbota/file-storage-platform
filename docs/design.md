@@ -938,6 +938,11 @@ Rute `/api/auth/...` se mapiraju na Users rute bez `auth` dela
 | `GET /api/auth/session` | gateway | da | US-32 | Odgovara sam gateway posle provere tokena i opoziva: `{userId, role}`. Klijent proverava da li sačuvan token još važi (npr. posle odjave u drugom tabu). |
 | `POST /api/folders` | Files | da | US-01 | Kreiranje foldera. |
 | `GET /api/folders/{id}/contents` | Files | da | US-03 | Sadržaj foldera (podfolderi i datoteke). |
+| `POST /api/groups` | Sharing | da | US-36 | Nova grupa: `{name}` (1–100 znakova). `201` sa grupom; prijavljeni korisnik je vlasnik (`role: OWNER`). |
+| `GET /api/groups` | Sharing | da | US-36 | Moje grupe (vlasnik ili član): `{groups: [{id, name, ownerId, createdAt, memberCount, role}]}`. |
+| `GET /api/groups/{groupId}` | Sharing | da | US-36 | Grupa sa članovima (`members: [{userId, addedAt}]`). Vidi je samo vlasnik ili član; ostali dobijaju `404` kao za nepostojeću grupu. |
+| `POST /api/groups/{groupId}/members` | Sharing | da | US-36 | Dodavanje člana mejlom: `{email}` → `201 {userId}` (Users S4). Samo vlasnik: član dobija `403`, a ko grupu ne vidi `404`; vlasništvo se proverava pre poziva Users servisa, pa se ne može proveriti da li mejl ima nalog. `400` neispravan mejl ili vlasnik dodaje sebe; `404` nema aktivnog naloga sa tim mejlom; `503` Users nije dostupan. Ponovljeno dodavanje istog člana je `201` (idempotentno). |
+| `DELETE /api/groups/{groupId}/members/{userId}` | Sharing | da | US-36 | Uklanjanje člana; samo vlasnik (`403` / `404` kao gore). `204`; `404` ako korisnik nije član. |
 
 **Planirano:**
 
