@@ -118,6 +118,13 @@ export const routes: Routes = [
         loadComponent: () => import('./pages/obavestenja/obavestenja').then((m) => m.Obavestenja),
       },
       {
+        // Grupe korisnika (US-36, T-36.5); zasticena stranica.
+        path: 'grupe',
+        canActivate: [authGuard],
+        title: 'Grupe | File Storage',
+        loadComponent: () => import('./pages/grupe/grupe').then((m) => m.Grupe),
+      },
+      {
         path: '**',
         title: 'Stranica ne postoji | File Storage',
         loadComponent: () => import('./pages/not-found/not-found').then((m) => m.NotFound),

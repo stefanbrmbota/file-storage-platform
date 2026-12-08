@@ -23,7 +23,9 @@ type Group struct {
 
 // Member je clan grupe.
 type Member struct {
-	UserID  string    `json:"userId"`
+	UserID string `json:"userId"`
+	// Email je mejl kojim ga je vlasnik dodao; vidi ga samo vlasnik grupe.
+	Email   string    `json:"email,omitempty"`
 	AddedAt time.Time `json:"addedAt"`
 }
 

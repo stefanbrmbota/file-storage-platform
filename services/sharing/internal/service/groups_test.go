@@ -51,14 +51,20 @@ func (f *fakeRepo) GetGroup(_ context.Context, groupID string) (model.GroupDetai
 	return c, true, f.err
 }
 
-func (f *fakeRepo) AddMember(_ context.Context, groupID, ownerID, memberID string) (bool, error) {
+func (f *fakeRepo) AddMember(_ context.Context, groupID, ownerID, memberID, email string) (bool, error) {
 	g, ok := f.groups[groupID]
 	if !ok || g.OwnerID != ownerID {
 		return false, f.err
 	}
-	if !hasMember(g.Members, memberID) {
-		g.Members = append(g.Members, model.Member{UserID: memberID, AddedAt: time.Now()})
+	for i := range g.Members {
+		if g.Members[i].UserID == memberID {
+			if email != "" {
+				g.Members[i].Email = email
+			}
+			return true, f.err
+		}
 	}
+	g.Members = append(g.Members, model.Member{UserID: memberID, Email: email, AddedAt: time.Now()})
 	return true, f.err
 }
 
@@ -219,7 +225,7 @@ func (f *fakeLookup) LookupByEmail(_ context.Context, email string) (string, err
 var errLookupNotFound = errors.New("korisnik nije pronadjen")
 
 func TestAddMemberByEmail(t *testing.T) {
-	lookup := &fakeLookup{ids: map[string]string{"marko@example.com": "marko"}}
+	lookup := &fakeLookup{ids: map[string]string{"marko@example.com": "marko", "  Marko@Example.com ": "marko"}}
 	s := NewGroups(newFakeRepo()).WithUsers(lookup)
 	g, _ := s.Create(ctx, "ana", "Tim")
 
@@ -230,6 +236,19 @@ func TestAddMemberByEmail(t *testing.T) {
 	d, _ := s.Get(ctx, "marko", g.ID)
 	if d.Role != model.RoleMember {
 		t.Errorf("marko treba da bude clan: %+v", d)
+	}
+	if d.Members[0].Email != "" {
+		t.Errorf("clan ne treba da vidi mejlove: %+v", d.Members)
+	}
+	// Vlasnik vidi mejl kojim je dodao clana (normalizovan); ponovno dodavanje
+	// bez mejla ga ne brise.
+	if _, err := s.AddMemberByEmail(ctx, "ana", g.ID, "  Marko@Example.com "); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.AddMember(ctx, "ana", g.ID, "marko")
+	d, _ = s.Get(ctx, "ana", g.ID)
+	if len(d.Members) != 1 || d.Members[0].Email != "marko@example.com" {
+		t.Errorf("vlasnik vidi clanove: %+v", d.Members)
 	}
 	if _, err := s.AddMemberByEmail(ctx, "ana", g.ID, "niko@example.com"); !errors.Is(err, errLookupNotFound) {
 		t.Errorf("nepoznat mejl: %v", err)
