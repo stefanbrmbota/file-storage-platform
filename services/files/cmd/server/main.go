@@ -21,6 +21,7 @@ import (
 	"github.com/stefanbrmbota/file-storage-platform/services/files/internal/service"
 
 	"github.com/stefanbrmbota/file-storage-platform/pkg/reqlog"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 )
 
 func main() {
@@ -70,7 +71,18 @@ func main() {
 	if cfg.InternalToken == "" {
 		logger.Warn("INTERNAL_TOKEN is not set: the Users service will refuse quota calls and uploads will fail")
 	}
-	users := client.NewUsersClient(cfg.UsersServiceURL, cfg.InternalToken, cfg.RequestTimeout)
+	// TLS between services (US-68): server certificate and the CA for outgoing calls.
+	tlsCfg, err := tlsutil.FromEnv()
+	if err != nil {
+		logger.Error("invalid TLS configuration (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	usersHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
+	if err != nil {
+		logger.Error("invalid CA for calls to other services (TLS_CA_FILE)", "err", err)
+		os.Exit(1)
+	}
+	users := client.NewUsersClient(cfg.UsersServiceURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(usersHTTP)
 	files := service.NewFileService(folders, fileRepo, objects, users).
 		WithFileTypes(service.NewFileTypePolicy(cfg.AllowedExtensions))
 
@@ -87,8 +99,8 @@ func main() {
 	}
 
 	go func() {
-		logger.Info("files service started", "port", cfg.Port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		logger.Info("files service started", "port", cfg.Port, "tls", tlsCfg.ServerEnabled())
+		if err := tlsCfg.Listen(srv, logger); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("server failed", "err", err)
 			os.Exit(1)
 		}
