@@ -74,8 +74,11 @@ func TestSharesInGraph(t *testing.T) {
 	grant("it-sh-f2", model.GranteeUser, marko, "WRITE", ana)
 	// Grupa: READ na file.
 	gr := grant("it-sh-file", model.GranteeGroup, g.ID, "READ", ana)
-	if gr.Share.GroupName != "it-sh-tim" {
-		t.Errorf("naziv grupe = %q", gr.Share.GroupName)
+	if gr.Share.GroupName != "it-sh-tim" || len(gr.Members) != 1 || gr.Members[0] != jelena {
+		t.Errorf("deljenje grupi: naziv %q, clanovi %v", gr.Share.GroupName, gr.Members)
+	}
+	if first.Members != nil {
+		t.Errorf("deljenje korisniku nema clanove grupe: %v", first.Members)
 	}
 
 	// Ne-vlasnik ne moze da deli, ni tudju grupu.
@@ -147,22 +150,24 @@ func TestSharesInGraph(t *testing.T) {
 	}
 
 	// Ukidanje.
-	if ok, _ := st.Revoke(ctx, "it-sh-f2", marko, model.GranteeUser, marko); ok {
+	if _, ok, _ := st.Revoke(ctx, "it-sh-f2", marko, model.GranteeUser, marko); ok {
 		t.Error("ne-vlasnik je ukinuo deljenje")
 	}
-	if ok, err := st.Revoke(ctx, "it-sh-f2", ana, model.GranteeUser, marko); err != nil || !ok {
-		t.Fatalf("ukidanje: %v %v", ok, err)
+	rv, ok, err := st.Revoke(ctx, "it-sh-f2", ana, model.GranteeUser, marko)
+	if err != nil || !ok || rv.ResourceType != model.ResourceFolder || len(rv.Members) != 1 || rv.Members[0] != marko {
+		t.Fatalf("ukidanje: %+v %v %v", rv, ok, err)
 	}
 	if a, _, _ := st.Access(ctx, marko, "it-sh-file"); a.Permission != "READ" {
 		t.Errorf("posle ukidanja WRITE ostaje nasledjeno READ: %+v", a)
 	}
-	if ok, _ := st.Revoke(ctx, "it-sh-file", ana, model.GranteeGroup, g.ID); !ok {
-		t.Error("ukidanje grupi")
+	rv, ok, _ = st.Revoke(ctx, "it-sh-file", ana, model.GranteeGroup, g.ID)
+	if !ok || rv.ResourceType != model.ResourceFile || len(rv.Members) != 1 || rv.Members[0] != jelena {
+		t.Errorf("ukidanje grupi: %+v %v", rv, ok)
 	}
 	if a, _, _ := st.Access(ctx, jelena, "it-sh-file"); a.Permission != "" {
 		t.Errorf("jelena posle ukidanja grupi: %+v", a)
 	}
-	if ok, _ := st.Revoke(ctx, "it-sh-file", ana, model.GranteeGroup, g.ID); ok {
+	if _, ok, _ := st.Revoke(ctx, "it-sh-file", ana, model.GranteeGroup, g.ID); ok {
 		t.Error("ponovno ukidanje")
 	}
 }

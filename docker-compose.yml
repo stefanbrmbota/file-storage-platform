@@ -190,6 +190,9 @@ services:
       USERS_SERVICE_URL: https://users:8081
       FILES_SERVICE_URL: https://files:8082
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:-change-me-internal-token-at-least-32-chars}
+      # Broker (US-46): share.granted/revoked (T-37.3). Sharing radi i bez njega, pa nije u depends_on.
+      NATS_URL: nats://nats:4222
+      NATS_TOKEN: ${NATS_TOKEN:-change-me-nats-token-at-least-32-chars}
       # TLS izmedju servisa (US-68): sertifikat ovog servisa i CA za pozive drugih.
       TLS_CERT_FILE: /certs/sharing.crt
       TLS_KEY_FILE: /certs/sharing.key

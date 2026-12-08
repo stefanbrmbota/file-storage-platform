@@ -20,6 +20,11 @@ type Config struct {
 	UsersURL string
 	// FilesURL je adresa Files servisa (poziv S8: vlasnik i ime resursa, T-37.1).
 	FilesURL string
+	// NatsURL je adresa brokera (US-46) za dogadjaje share.granted/revoked
+	// (T-37.3); prazno znaci da se dogadjaji ne salju.
+	NatsURL string
+	// NatsToken je token za prijavu na broker.
+	NatsToken string
 	// RequestTimeout je najduze cekanje na odgovor drugog servisa.
 	RequestTimeout time.Duration
 	// InternalToken je zajednicka tajna za interne rute (X-Internal-Token);
@@ -65,6 +70,8 @@ func Load() (Config, error) {
 		},
 		UsersURL:       env.String("USERS_SERVICE_URL", "http://localhost:8081"),
 		FilesURL:       env.String("FILES_SERVICE_URL", "http://localhost:8082"),
+		NatsURL:        env.String("NATS_URL", ""),
+		NatsToken:      env.String("NATS_TOKEN", ""),
 		RequestTimeout: env.Duration("SHARING_REQUEST_TIMEOUT", 5*time.Second),
 		InternalToken:  env.Required("INTERNAL_TOKEN"),
 	}
@@ -78,6 +85,11 @@ func Load() (Config, error) {
 	}
 	if u, err := url.Parse(cfg.FilesURL); err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		errs = append(errs, errors.New("config: FILES_SERVICE_URL mora biti adresa oblika http://host:port"))
+	}
+	if cfg.NatsURL != "" {
+		if u, err := url.Parse(cfg.NatsURL); err != nil || (u.Scheme != "nats" && u.Scheme != "tls") || u.Host == "" {
+			errs = append(errs, errors.New("config: NATS_URL mora biti adresa oblika nats://host:port"))
+		}
 	}
 	if cfg.InternalToken != "" && len(cfg.InternalToken) < MinInternalTokenLen {
 		errs = append(errs, errors.New("config: INTERNAL_TOKEN mora imati najmanje 32 karaktera"))

@@ -34,6 +34,15 @@ type Share struct {
 type GrantResult struct {
 	Share              Share
 	PreviousPermission string
+	// Members su clanovi grupe u trenutku deljenja (samo za deljenje grupi).
+	Members []string
+}
+
+// Revoked je ishod ukidanja deljenja: tip resursa i korisnici koji su
+// deljenje imali (primalac, ili clanovi grupe u tom trenutku).
+type Revoked struct {
+	ResourceType string
+	Members      []string
 }
 
 // Changed je true kad je deljenje novo ili mu je promenjeno pravo.

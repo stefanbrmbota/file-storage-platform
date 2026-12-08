@@ -28,7 +28,7 @@ var (
 // ShareRepository je pristup deljenjima u grafu (repository.Store).
 type ShareRepository interface {
 	Grant(ctx context.Context, s model.Share) (model.GrantResult, bool, error)
-	Revoke(ctx context.Context, resourceID, ownerID, granteeType, granteeID string) (bool, error)
+	Revoke(ctx context.Context, resourceID, ownerID, granteeType, granteeID string) (model.Revoked, bool, error)
 	Access(ctx context.Context, userID, resourceID string) (model.Access, bool, error)
 	SharedWithMe(ctx context.Context, userID string) ([]model.SharedResource, error)
 	SharesOf(ctx context.Context, resourceID, ownerID string) ([]model.Share, error)
@@ -46,6 +46,7 @@ type Shares struct {
 	repo      ShareRepository
 	resources *Resources
 	users     UserLookup
+	events    EventPublisher // nil: broker nije podesen (WithEvents)
 }
 
 // NewShares pravi servis. resources pitaju Files za vlasnika resursa (S8), a
@@ -106,6 +107,7 @@ func (s *Shares) Grant(ctx context.Context, ownerID, resourceID string, to Targe
 		}
 		return model.GrantResult{}, ErrResourceNotFound // resurs nestao u medjuvremenu
 	}
+	s.emitGranted(ctx, res, result)
 	return result, nil
 }
 
@@ -128,13 +130,14 @@ func (s *Shares) Revoke(ctx context.Context, ownerID, resourceID, granteeType, g
 	if err != nil {
 		return err
 	}
-	removed, err := s.repo.Revoke(ctx, resourceID, ownerID, granteeType, granteeID)
+	revoked, removed, err := s.repo.Revoke(ctx, resourceID, ownerID, granteeType, granteeID)
 	if err != nil {
 		return err
 	}
 	if !removed {
 		return ErrShareNotFound
 	}
+	s.emitRevoked(ctx, ownerID, resourceID, model.Share{GranteeType: granteeType, GranteeID: granteeID}, revoked)
 	return nil
 }
 

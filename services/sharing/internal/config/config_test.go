@@ -8,7 +8,7 @@ import (
 
 func clearEnv(t *testing.T) {
 	for _, k := range []string{"SHARING_PORT", "SHARING_NEO4J_URI", "SHARING_NEO4J_USER", "SHARING_NEO4J_PASSWORD",
-		"SHARING_NEO4J_TIMEOUT", "SHARING_NEO4J_STARTUP_TIMEOUT", "USERS_SERVICE_URL", "FILES_SERVICE_URL", "SHARING_REQUEST_TIMEOUT"} {
+		"SHARING_NEO4J_TIMEOUT", "SHARING_NEO4J_STARTUP_TIMEOUT", "USERS_SERVICE_URL", "FILES_SERVICE_URL", "SHARING_REQUEST_TIMEOUT", "NATS_URL", "NATS_TOKEN"} {
 		t.Setenv(k, "")
 	}
 	t.Setenv("INTERNAL_TOKEN", testInternalToken)
@@ -33,6 +33,9 @@ func TestDefaults(t *testing.T) {
 	}
 	if cfg.FilesURL != "http://localhost:8082" {
 		t.Errorf("files=%q", cfg.FilesURL)
+	}
+	if cfg.NatsURL != "" {
+		t.Errorf("broker treba da bude iskljucen kad NATS_URL nije zadat: %q", cfg.NatsURL)
 	}
 }
 
@@ -70,6 +73,7 @@ func TestInvalidValues(t *testing.T) {
 		"startup timeout": {"SHARING_NEO4J_STARTUP_TIMEOUT", "0s"},
 		"users url":       {"USERS_SERVICE_URL", "users:8081"},
 		"files url":       {"FILES_SERVICE_URL", "ftp://files:8082"},
+		"nats url":        {"NATS_URL", "http://nats:4222"},
 		"request timeout": {"SHARING_REQUEST_TIMEOUT", "x"},
 	}
 	for name, c := range cases {

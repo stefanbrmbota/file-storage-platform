@@ -33,17 +33,24 @@ MATCH (g:Group {id: $granteeId, ownerId: $ownerId})
 MERGE (g)-[a:HAS_ACCESS]->(r)
 WITH a, g, a.permission AS before
 SET a.permission = $permission, a.grantedBy = $ownerId, a.grantedAt = datetime()
-RETURN before, a.grantedAt AS grantedAt, g.name AS groupName`
+WITH a, g, before
+OPTIONAL MATCH (m:User)-[:MEMBER_OF]->(g)
+RETURN before, a.grantedAt AS grantedAt, g.name AS groupName, collect(m.id) AS members`
 
+	// Ukidanje vraca tip resursa i, za grupu, clanove u tom trenutku (za
+	// dogadjaj share.revoked); bez reda znaci da takvog deljenja nije bilo.
 	revokeUser = `
-MATCH (:User {id: $granteeId})-[a:HAS_ACCESS]->(:Resource {id: $resourceId, ownerId: $ownerId})
+MATCH (u:User {id: $granteeId})-[a:HAS_ACCESS]->(r:Resource {id: $resourceId, ownerId: $ownerId})
+WITH a, r, [u.id] AS members
 DELETE a
-RETURN count(*) AS removed`
+RETURN CASE WHEN r:Folder THEN 'FOLDER' ELSE 'FILE' END AS type, members`
 
 	revokeGroup = `
-MATCH (:Group {id: $granteeId})-[a:HAS_ACCESS]->(:Resource {id: $resourceId, ownerId: $ownerId})
+MATCH (g:Group {id: $granteeId})-[a:HAS_ACCESS]->(r:Resource {id: $resourceId, ownerId: $ownerId})
+OPTIONAL MATCH (m:User)-[:MEMBER_OF]->(g)
+WITH a, r, collect(m.id) AS members
 DELETE a
-RETURN count(*) AS removed`
+RETURN CASE WHEN r:Folder THEN 'FOLDER' ELSE 'FILE' END AS type, members`
 
 	// Provera prava: veza ka resursu ili bilo kom folderu iznad njega
 	// (CONTAINS*0..), direktno korisniku ili grupi ciji je clan. Vazi najjace pravo.
@@ -120,32 +127,36 @@ func (st *Store) Grant(ctx context.Context, s model.Share) (res model.GrantResul
 		return model.GrantResult{}, false, fmt.Errorf("repository: deljenje: %w", err)
 	}
 	s.GrantedAt = at.UTC()
+	result := model.GrantResult{Share: s, PreviousPermission: str(before)}
 	if name, ok := rec.Get("groupName"); ok {
-		s.GroupName, _ = name.(string)
+		result.Share.GroupName = str(name)
+		members, _ := rec.Get("members")
+		result.Members = strList(members)
 	}
-	return model.GrantResult{Share: s, PreviousPermission: str(before)}, true, nil
+	return result, true, nil
 }
 
-// Revoke ukida deljenje; removed je false ako takvog deljenja nije bilo (ili
-// ownerID nije vlasnik resursa).
-func (st *Store) Revoke(ctx context.Context, resourceID, ownerID, granteeType, granteeID string) (bool, error) {
+// Revoke ukida deljenje i vraca tip resursa i korisnike koji su ga imali
+// (primalac, ili clanovi grupe). removed je false ako takvog deljenja nije bilo
+// (ili ownerID nije vlasnik resursa).
+func (st *Store) Revoke(ctx context.Context, resourceID, ownerID, granteeType, granteeID string) (model.Revoked, bool, error) {
 	cypher := revokeUser
 	switch granteeType {
 	case model.GranteeUser:
 	case model.GranteeGroup:
 		cypher = revokeGroup
 	default:
-		return false, fmt.Errorf("repository: nepoznat primalac")
+		return model.Revoked{}, false, fmt.Errorf("repository: nepoznat primalac")
 	}
 	out, err := st.query(ctx, cypher, map[string]any{"resourceId": resourceID, "ownerId": ownerID, "granteeId": granteeID}, false)
 	if err != nil {
-		return false, fmt.Errorf("repository: ukidanje deljenja: %w", err)
+		return model.Revoked{}, false, fmt.Errorf("repository: ukidanje deljenja: %w", err)
 	}
 	if len(out.Records) != 1 {
-		return false, nil
+		return model.Revoked{}, false, nil
 	}
-	n, _, err := neo4j.GetRecordValue[int64](out.Records[0], "removed")
-	return n > 0, err
+	m := out.Records[0].AsMap()
+	return model.Revoked{ResourceType: str(m["type"]), Members: strList(m["members"])}, true, nil
 }
 
 // Access vraca pravo korisnika nad resursom; found je false ako resurs nije u grafu.
@@ -227,6 +238,18 @@ func (st *Store) SharesOf(ctx context.Context, resourceID, ownerID string) ([]mo
 		list = append(list, s)
 	}
 	return list, nil
+}
+
+// strList pretvara listu iz upita u []string (preskace prazne vrednosti).
+func strList(v any) []string {
+	list, _ := v.([]any)
+	out := make([]string, 0, len(list))
+	for _, item := range list {
+		if s := str(item); s != "" {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 func str(v any) string {

@@ -763,6 +763,17 @@ su u 5.5; broker je NATS JetStream (5.5).
 | `share.granted` | sharing | notifications, analytics | `resourceId`, `resourceType`, `resourceName`, `ownerId`, `granteeId`, `permission` |
 | `share.revoked` | sharing | notifications, analytics | `resourceId`, `resourceType`, `ownerId`, `granteeId` |
 
+**Događaji deljenja (US-37, T-37.3):** Sharing šalje događaj **za svakog
+korisnika koga deljenje pogađa**: jedan za deljenje korisniku, a za deljenje grupi
+po jedan za svakog člana grupe u tom trenutku (`granteeId` je uvek korisnik, nikad
+grupa). Tada payload ima i neobavezna polja `groupId` i `groupName`, da
+Notifications može da napiše „preko grupe …“. `share.granted` se šalje samo kad je
+deljenje novo ili mu je promenjeno pravo (ponovljeno isto deljenje ne šalje ništa),
+a `share.revoked` posle uspešnog ukidanja. Događaj se šalje posle upisa u graf; ako
+broker ne radi, deljenje ostaje uspešno, a u log ide `fallback=event_not_sent` sa
+`eventId` i tipom (isto kao u Files servisu). Kod:
+`services/sharing/internal/service/events.go`.
+
 **Šta nikad ne ide u događaj (IB):** lozinke i heševi lozinki, tokeni, OTP
 kodovi, JWT, sadržaj datoteka, `objectKey` i mejl adrese. Korisnik se
 identifikuje samo ID-jem. Servisi u logove upisuju `eventId` i `type`, ne ceo
