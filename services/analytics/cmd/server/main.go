@@ -10,12 +10,14 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 	"github.com/stefanbrmbota/file-storage-platform/services/analytics/internal/config"
 )
 
 func main() {
-	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	// Bezbednosni log (US-70): nivo INFO, maskirane lozinke/tokeni/OTP, bez stack trace-a.
+	logger := seclog.NewLogger(os.Stdout)
 	slog.SetDefault(logger)
 
 	cfg, err := config.Load()
@@ -39,7 +41,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           mux,
+		Handler:           seclog.Recover(logger, mux),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

@@ -1137,8 +1137,9 @@ preko HTTPS-a. Sertifikati dolaze iz konfiguracije, ne iz koda:
   `certificate_invalid`, `hostname_mismatch`, `bad_certificate`,
   `protocol_version`, `no_cipher_suite`, `handshake_failure`,
   `handshake_aborted`, `plain_http` (običan HTTP na TLS port), `not_tls` (https
-  poziv ka servisu bez TLS-a), `connection_closed`, `other`. Isti zapis koristi
-  US-70 (lista bezbednosnih događaja).
+  poziv ka servisu bez TLS-a), `connection_closed`, `other`. Zapis nosi i
+  `event=tls_failure` (US-70, vidi 5.8). Gateway ga dobija preko
+  `tlsutil.ErrorLog` na serveru klijent → gateway.
 - **Nije obuhvaćeno:** provera klijentskog sertifikata (mTLS), automatska
   rotacija sertifikata i raspodela sertifikata u Kubernetes-u (US-34). Interne
   rute i dalje štiti `X-Internal-Token` (O7).
@@ -1358,6 +1359,61 @@ sequenceDiagram
 - Klijent priča samo sa gateway-om; `/internal/*` rute nisu izložene (5.3).
 - Notifications i Analytics nemaju sinhronih poziva ka sebi od drugih servisa
   osim preko gateway-a, pa njihov pad ne utiče na rad sa datotekama.
+
+### 5.8 Bezbednosni događaji u logu (US-70, zahtev 2.20)
+
+Svaki servis i gateway upisuje bezbednosne događaje u JSON log na stdout, kao
+poseban zapis sa poljem `event`. Tako se svi događaji jedne vrste nalaze jednim
+filterom (`event=access_denied`). Kod je u `pkg/seclog`: konstante događaja,
+`seclog.Warn` i `seclog.Info` (dodaju `event`), `seclog.NewLogger` (JSON, nivo
+INFO, maskiranje) i `seclog.Recover` (hvata panic). Nivo je uvek najmanje INFO:
+debug zapisa nema.
+
+| `event` | Kad se upisuje | Ko loguje | Polja (uz `time`, `level`, `msg`) | Nivo |
+|---|---|---|---|---|
+| `validation_failed` | Ulaz nije prošao validaciju (`400`, `413`, `415`, `422`) | Users, Files, Notifications (`pkg/reqlog`; Sharing i Analytics još nemaju rute) | `route`, `status`, `reason`, `userId`, `ip` | WARN |
+| `login_attempt` | Pokušaj prijave, uspešan i neuspešan (lozinka, OTP, magični link) | Users | `step` (`login`, `verify`, `magic-link`), `email` (osim za link), `ip`, `outcome` (`success`, `failure`, `error`, `expired`) | INFO za uspeh, WARN inače |
+| `token_rejected` | Nedostajući, neispravan, istekao ili opozvan JWT; nevažeći link za reset; pogrešan ili nedostajući `X-Internal-Token` | gateway, Users, Files | `reason`, `ip`, `method`, `path` (bez upita), `userId` (samo kad je potpis proveren) | WARN |
+| `access_denied` | Pogrešna uloga (`403`), pristup tuđem resursu, pogrešna trenutna lozinka pri promeni, zahtev bez identiteta, prekoračen limit zahteva (`429`) | gateway, Users, Files, Notifications | `reason`, `userId`, `ip`, `method`, `path`; za Files i `action`, `resourceType`, `resourceId` | WARN |
+| `state_anomaly` | Neočekivano stanje: SHA-256 se ne poklapa, sadržaj nedostaje u object store-u, neuspela kompenzacija (kvota, objekat), zahtev za kvotu nije vraćen na čekanje | Files, Users | `reason`, `fileId` ili `requestId`, `err` | ERROR |
+| `admin_action` | Administratorska aktivnost: pregled korisnika i zahteva, odluka o kvoti | Users | `action`, `adminId`, `ip`; za odluke i `requestId`, `userId`, kvote | INFO |
+| `tls_failure` | Neuspela TLS konekcija (dolazna i odlazna) | svi, `pkg/tlsutil` | `direction`, `peer`, `reason` (vrste u 5.4.2) | WARN |
+
+Razlozi (`reason`):
+
+- `token_rejected` u gateway-u: `missing`, `malformed`, `bad_signature`, `expired`,
+  `revoked`. Razlog je samo u logu; klijent za sve dobija isti `401 unauthorized`.
+- `token_rejected` u servisima: `missing_internal_token`, `invalid_internal_token`,
+  `internal_token_not_configured`, `missing`, `invalid_token`, `invalid_reset_link`.
+- `access_denied`: `role`, `not_admin`, `not_owner`, `wrong_current_password`,
+  `missing_identity`, `invalid_identity`, `rate_limit`.
+- Files `action`: `read`, `create`, `rename`, `download`, `upload`, `new_version`.
+  Klijent za tuđi resurs i dalje dobija `404`, isto kao za nepostojeći.
+
+Postojeće poruke (`pokusaj prijave`, `administratorska aktivnost`, `neuspela
+validacija ulaza`, `neuspela TLS konekcija`) nisu menjane, samo im je dodato polje
+`event`.
+
+**Šta ne sme u log (ni na jednom nivou):**
+
+- lozinke (trenutna, nova, potvrda), OTP kodovi i tokeni iz linkova (potvrda,
+  reset, magični link);
+- JWT, zaglavlje `Authorization`, `X-Internal-Token`, tajne iz konfiguracije
+  (`JWT_SECRET`, `INTERNAL_TOKEN`, `NATS_TOKEN`, `OTP_HMAC_SECRET`, lozinke baza);
+- query string zahteva (putanja se loguje bez njega) i telo zahteva;
+- stack trace i debug informacije. `seclog.Recover` za panic upisuje samo poruku,
+  metodu i putanju, a klijentu vraća `500 {"error": "internal error"}`;
+- razlog koji bi otkrio ono što odgovor klijentu skriva (npr. da nalog postoji).
+
+Zaštita je u slojevima: pozivi ne prosleđuju te vrednosti, a `seclog.NewLogger`
+dodatno maskira (`***`) svako polje čiji ključ počinje ili se završava sa
+`password`, `token`, `authorization`, `otp` ili `secret`, i unutar grupa.
+Vrednosti iz zahteva (putanja, ID, e-mail) čiste se od kontrolnih znakova, da se
+zapis ne može lažirati novim redom. Testovi sa mamac vrednostima su u
+`pkg/seclog` (`decoy_test.go`), `services/users/internal/handler`
+(`no_secrets_in_log_test.go`) i `pkg/events/natsbus`.
+
+Rotacija i zaštita integriteta log fajlova su poseban zahtev (US-71).
 
 ---
 
