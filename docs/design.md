@@ -352,6 +352,7 @@ Files servisa (sekcija 4.2).
 | `:User` | `id: String` | Korisnik; `id` = `users._id`. Ne čuva se mejl ni ime (nije potrebno za proveru prava). |
 | `:Resource:Folder` | `id: String`, `ownerId: String`, `name: String` | Folder; `id` = `folders._id`. |
 | `:Resource:File` | `id: String`, `ownerId: String`, `name: String` | Datoteka; `id` = `files._id`. |
+| `:Group` | `id: String`, `name: String`, `ownerId: String`, `createdAt: DateTime` | Grupa korisnika (US-36); `id` dodeljuje baza (`randomUUID()`). Vlasnik je svojstvo `ownerId`, kao kod resursa. |
 
 Folder i datoteka dele label `:Resource`, pa jedno ograničenje jedinstvenosti i
 jedan upit za proveru prava važe za oba tipa.
@@ -362,6 +363,7 @@ jedan upit za proveru prava važe za oba tipa.
 |---|---|---|
 | `(:Folder)-[:CONTAINS]->(:Folder)` / `(:Folder)-[:CONTAINS]->(:File)` | — | Stablo foldera, isto kao `parentId` u Files servisu. Svaki resurs osim korena ima tačno jednu ulaznu `CONTAINS` vezu. |
 | `(:User)-[:HAS_ACCESS]->(:Resource)` | `permission: String` (`READ` \| `WRITE`), `grantedBy: String` (ID vlasnika), `grantedAt: DateTime` | Vlasnik je podelio resurs sa korisnikom. Najviše jedna veza po paru korisnik–resurs. |
+| `(:User)-[:MEMBER_OF]->(:Group)` | `addedAt: DateTime` | Korisnik je član grupe (US-36). Najviše jedna veza po paru korisnik–grupa (`MERGE`). Članove dodaje i uklanja samo vlasnik grupe. |
 
 Vlasništvo se ne modeluje vezom nego svojstvom `ownerId`: vlasnik uvek ima sva
 prava, pa za njega nije potreban upit kroz graf.
@@ -403,7 +405,14 @@ FOR (r:Resource) REQUIRE r.id IS UNIQUE;
 
 CREATE INDEX resource_owner IF NOT EXISTS
 FOR (r:Resource) ON (r.ownerId);
+
+CREATE CONSTRAINT group_id_unique IF NOT EXISTS
+FOR (g:Group) REQUIRE g.id IS UNIQUE;
+
+CREATE INDEX group_owner IF NOT EXISTS
+FOR (g:Group) ON (g.ownerId);
 ```
+Servis pravi ova ograničenja i indekse sam, pri pokretanju (T-36.1).
 
 Ograničenja jedinstvenosti automatski prave indeks po `id`, pa svaki upit
 počinje brzim pronalaženjem čvora. Indeks po `ownerId` služi za brisanje svih
@@ -462,6 +471,31 @@ MATCH (anc:Resource)-[:CONTAINS*0..]->(r)
 MATCH (u:User)-[a:HAS_ACCESS]->(anc)
 RETURN u.id, a.permission, anc.id AS viaResourceId
 ```
+
+**Grupe (US-36)** – nova grupa, moje grupe (koje posedujem ili u kojima sam
+član), dodavanje i uklanjanje člana. Filter `ownerId: $ownerId` znači da
+članove menja samo vlasnik grupe:
+```cypher
+CREATE (g:Group {id: randomUUID(), name: $name, ownerId: $ownerId, createdAt: datetime()})
+
+CALL () {
+  MATCH (g:Group {ownerId: $userId}) RETURN g
+  UNION
+  MATCH (:User {id: $userId})-[:MEMBER_OF]->(g:Group) RETURN g
+}
+OPTIONAL MATCH (m:User)-[:MEMBER_OF]->(g)
+RETURN g, count(m) AS memberCount
+
+MATCH (g:Group {id: $groupId, ownerId: $ownerId})
+MERGE (u:User {id: $memberId})
+MERGE (u)-[r:MEMBER_OF]->(g) ON CREATE SET r.addedAt = datetime()
+
+MATCH (:User {id: $memberId})-[r:MEMBER_OF]->(:Group {id: $groupId, ownerId: $ownerId})
+DELETE r
+```
+Grupu vide samo vlasnik i članovi; ostali dobijaju isti odgovor kao za
+nepostojeću grupu, da se ne otkrije njeno postojanje. Deljenje sa grupom
+(US-37) dodaje vezu `(:Group)-[:HAS_ACCESS]->(:Resource)`.
 
 ### 2.6 Sinhronizacija sa Files servisom
 
