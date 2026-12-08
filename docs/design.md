@@ -689,7 +689,7 @@ Svaki događaj na brokeru je JSON sa istim omotačem:
 
 Isporuka sa brokera je **barem jednom** (at-least-once): događaj može stići
 više puta, pa svaki potrošač mora biti idempotentan. Teme i pravila isporuke
-su u 5.5; izbor konkretnog brokera je deo Files dela (SB).
+su u 5.5; broker je NATS JetStream (5.5).
 
 ### 4.2 Katalog događaja
 
@@ -700,12 +700,13 @@ su u 5.5; izbor konkretnog brokera je deo Files dela (SB).
 | `user.deleted` | users | files, sharing, notifications, analytics | `userId` |
 | `quota.threshold_reached` | users | notifications | `userId`, `usedBytes`, `quotaBytes`, `percent` |
 | `folder.created` | files | sharing, analytics | `folderId`, `ownerId`, `parentId`, `name` |
-| `folder.renamed` | files | sharing | `folderId`, `name` |
+| `folder.renamed` | files | sharing | `folderId`, `ownerId`, `name` |
 | `folder.moved` | files | sharing | `folderId`, `oldParentId`, `newParentId` |
 | `folder.deleted` | files | sharing, analytics | `folderId`, `ownerId` |
 | `file.uploaded` | files | sharing, notifications, analytics | `fileId`, `ownerId`, `parentId`, `name`, `size`, `contentType` |
+| `file.version_uploaded` | files | notifications, analytics | `fileId`, `ownerId`, `parentId`, `size`, `contentType` |
 | `file.downloaded` | files | analytics | `fileId`, `ownerId` |
-| `file.renamed` | files | sharing | `fileId`, `name` |
+| `file.renamed` | files | sharing | `fileId`, `ownerId`, `name` |
 | `file.moved` | files | sharing | `fileId`, `oldParentId`, `newParentId` |
 | `file.deleted` | files | sharing, analytics | `fileId`, `ownerId`, `size` |
 | `share.granted` | sharing | notifications, analytics | `resourceId`, `resourceType`, `resourceName`, `ownerId`, `granteeId`, `permission` |
@@ -715,6 +716,13 @@ su u 5.5; izbor konkretnog brokera je deo Files dela (SB).
 kodovi, JWT, sadržaj datoteka, `objectKey` i mejl adrese. Korisnik se
 identifikuje samo ID-jem. Servisi u logove upisuju `eventId` i `type`, ne ceo
 `payload`.
+
+**U kodu (US-46):** katalog i omotač su u `pkg/events` (`events.Catalog`,
+`events.New`). `New` i `Validate` odbijaju tip koji nije u katalogu, pogrešan
+izvor, payload bez obaveznog polja i polje čije ime ukazuje na tajnu
+(`password`, `hash`, `token`, `otp`, `jwt`, `secret`, `email`, `objectKey`,
+`content`; `contentType` je dozvoljen). Novi tip događaja se dodaje u
+`events.Catalog` i u ovu tabelu.
 
 ### 4.3 Upiti i tabele Analytics servisa
 
@@ -1206,9 +1214,30 @@ reaguje samo na događaje iz kataloga.
   postiže particionisanjem ili rutiranjem po `ownerId`.
 - **Teme po izvoru:** `users.events`, `files.events`, `sharing.events`. Potrošač
   se pretplaćuje na teme izvora koje sluša i odbacuje tipove koji ga ne
-  zanimaju. Izbor konkretnog brokera je deo Files dela (SB).
+  zanimaju. Broker je NATS JetStream (vidi ispod).
 - **Neuspela obrada.** Posle nekoliko ponovljenih pokušaja događaj ide u
   „dead letter“ red i loguje se (`eventId`, `type`, greška, bez `payload`-a).
+- **Broker: NATS sa JetStream-om (US-46, odluka O9).** Kontejner `nats` u
+  Docker Compose-u, samo u mreži `backend`, prijava tokenom `NATS_TOKEN` (root
+  `.env`). Svaki izvor ima tok `<IZVOR>_EVENTS` (teme `<izvor>.events.>`, čuva
+  se 7 dana na disku), a svaki potrošač je trajni JetStream potrošač sa svojim
+  imenom (npr. `analytics`), pa posle restarta nastavlja gde je stao. Kod je u
+  `pkg/events/natsbus`: `Publish` šalje sa `Nats-Msg-Id = eventId` (broker
+  odbacuje isti događaj poslat ponovo u roku od 2 min), `Consume` potvrđuje
+  događaj tek posle uspešne obrade, ponavlja neuspelu obradu do 5 puta, pa ga
+  premešta u tok `DEAD_LETTER`. Izabran je jer je jedan mali kontejner, a ima
+  trajno čuvanje, ponovnu isporuku i uklanjanje duplikata; Kafka je teža za
+  lokalni rad, a RabbitMQ nema uklanjanje duplikata po ID-ju poruke.
+- **Idempotentna obrada (US-46).** Potrošač omota svoj handler sa
+  `events.Idempotent(store, "<ime potrošača>", handler)`: `store.Claim` atomično
+  beleži `eventId` (Cassandra `INSERT ... IF NOT EXISTS`, vidi 4.4; Mongo
+  jedinstven `_id`), duplikat se preskače, a neuspela obrada briše zapis
+  (`Release`) da ponovljena isporuka može da uspe.
+- **Emiter Files (US-46).** Files šalje `folder.created`, `folder.renamed`,
+  `file.uploaded`, `file.version_uploaded`, `file.renamed` i
+  `file.downloaded`, uvek posle uspešnog upisa. Ako broker ne radi, radnja
+  korisnika uspeva, a u log ide `fallback=event_not_sent` sa `eventId` i
+  `type`. Brisanje i premeštanje šalju događaje kad budu implementirani.
 - *Predlog (SB, SC):* **transakcioni outbox**. Emiter upisuje događaj u
   kolekciju `outbox` u istoj operaciji kao i promenu podataka, a poseban
   proces ga šalje brokeru. Bez toga pad servisa između upisa u bazu i slanja
@@ -1363,7 +1392,7 @@ upućuje.
 | O6 | Emitovanje događaja `user.activated`, `user.logged_in`, `user.deleted` | Planirano | 4.2 | SC | otvoreno |
 | O7 | Zaštita internih ruta (`X-Internal-Token` ili mTLS) i K8s NetworkPolicy | `X-Internal-Token` implementiran za S3, TLS između servisa implementiran (5.4.2), mTLS i ostalo predlog | 5.4, 5.4.1, 5.4.2 | SC, AP | otvoreno za ostale rute, mTLS i NetworkPolicy |
 | O8 | Ograničenje broja zahteva na `/api/auth/*` | Predlog | 5.3 | SC, AP | otvoreno |
-| O9 | Izbor brokera (i particionisanje po `ownerId` radi redosleda) | Planirano | 4.1, 5.5 | SB | otvoreno |
+| O9 | Izbor brokera (i particionisanje po `ownerId` radi redosleda) | Broker izabran (NATS JetStream, US-46); particionisanje po `ownerId` planirano | 4.1, 5.5 | SB | broker zatvoren, redosled otvoren |
 | O10 | Transakcioni outbox za pouzdano emitovanje događaja | Predlog | 5.5 | SB, SC | otvoreno |
 | O11 | Emitovanje događaja `folder.*` i `file.*` | Planirano | 4.2 | SB | otvoreno |
 | O12 | Popunjavanje i provera `hash` sadržaja datoteke | Planirano | 1.3, 1.6 | SB | otvoreno |

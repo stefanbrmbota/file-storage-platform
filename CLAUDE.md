@@ -50,6 +50,11 @@ MailHog za potvrdu registracije u razvoju (jednom; posle `docker start mailhog`;
 ```
 docker run -d --name mailhog -p 1025:1025 -p 8025:8025 mailhog/mailhog
 ```
+NATS (message broker, US-46) za lokalni razvoj (jednom; posle `docker start nats`; token isti kao `NATS_TOKEN` u `.env.example` servisa):
+```
+docker run -d --name nats -p 4222:4222 nats:2.10-alpine --jetstream --auth change-me-nats-token-at-least-32-chars
+```
+Događaji: katalog i format u `pkg/events`, slanje i primanje u `pkg/events/natsbus` (design 4.2 i 5.5). Novi tip događaja ide u `events.Catalog`; potrošač omota handler sa `events.Idempotent`.
 Iz foldera servisa (npr. `cd services/files`), svaka komanda posebno (Windows PowerShell 5.1 ne podržava `&&`):
 ```
 go build ./...
@@ -63,7 +68,7 @@ docker build -f api-gateway/Dockerfile -t fsp-gateway .
 ```
 
 ## Docker Compose (lokalno okruženje, US-33 / T-33.2, vlasnik AP)
-`docker-compose.yml` u root-u podiže klijenta (Angular), gateway, svih 5 servisa, MongoDB, Cassandru, Neo4j, MinIO i MailHog.
+`docker-compose.yml` u root-u podiže klijenta (Angular), gateway, svih 5 servisa, MongoDB, Cassandru, Neo4j, MinIO, NATS i MailHog.
 
 HTTPS (US-67): klijent je na `https://localhost:3000`, gateway na `https://localhost:8080`. Servisi se međusobno zovu isto preko HTTPS-a (US-68, vidi dole). Pre prvog `docker compose up` napravi sertifikate u `certs/` (nisu u git-u) i jednom dodaj lokalni CA u poverene sertifikate (bez admin prava), pa restartuj pretraživač. `devcert` ne prepisuje postojeće fajlove i koristi postojeći CA, pa ga posle novog servisa samo pokreni ponovo (CA ne treba ponovo dodavati):
 ```
@@ -81,7 +86,7 @@ docker compose down
 
 Pravila kad menjaš servis ili compose:
 - Spolja su dostupni SAMO klijent (`localhost:3000`, mreža `public`, ne vidi servise), gateway (`localhost:8080`) i MailHog UI (`127.0.0.1:8025`, samo razvoj). Servisi i baze su u mreži `backend` (`internal: true`) i NE dobijaju `ports:`; ne dodavati ih.
-- U Docker mreži se ide po imenu servisa iz compose-a (`https://users:8081`, `mongo:27017`, `cassandra:9042`, `bolt://neo4j:7687`, `minio:9000`, `mailhog:1025`), ne `localhost`. Servisi se zovu preko `https://`, jer je sertifikat izdat na ime servisa.
+- U Docker mreži se ide po imenu servisa iz compose-a (`https://users:8081`, `mongo:27017`, `cassandra:9042`, `bolt://neo4j:7687`, `minio:9000`, `nats:4222`, `mailhog:1025`), ne `localhost`. Servisi se zovu preko `https://`, jer je sertifikat izdat na ime servisa.
 - Konfiguracija servisa: `<servis>/.env.example` pa opciono `<servis>/.env`; `environment:` u compose-u prepisuje samo adrese za Docker mrežu. Nova env promenljiva ide u `.env.example` servisa, a u compose samo ako je adresa drugog kontejnera.
 - Tajne koje deli više kontejnera (`JWT_SECRET`, MinIO, Neo4j) su u root `.env` (šablon `.env.example` u root-u).
 - TLS između servisa (US-68): svaki Go servis dobija u compose-u `TLS_CERT_FILE`, `TLS_KEY_FILE` i `TLS_CA_FILE` (`/certs/<servis>.crt`, `.key`, `/certs/ca.crt`) i montira `./certs:/certs:ro`. Novi servis se dodaje i u `serviceNames` u `api-gateway/cmd/devcert`. Server pokreće `tlsutil.FromEnv()` i `cfg.Listen(srv, logger)`, a pozive drugih servisa pravi klijent iz `tlsutil.NewClient(cfg.CAFile, timeout, logger)` (paket `pkg/tlsutil`), koji veruje samo našem CA i loguje neuspele TLS konekcije. Gateway koristi `GATEWAY_UPSTREAM_CA_FILE`.
