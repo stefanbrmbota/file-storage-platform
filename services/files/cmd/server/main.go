@@ -77,12 +77,17 @@ func main() {
 		logger.Error("invalid TLS configuration (TLS_CERT_FILE, TLS_KEY_FILE, TLS_CA_FILE)", "err", err)
 		os.Exit(1)
 	}
-	usersHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.RequestTimeout, logger)
+	// US-49: the HTTP client (connection pool, phase timeouts) is shared by all
+	// calls to Users; each call then gets its own, shorter-or-equal deadline in
+	// the client. The client's overall limit is the longest of those deadlines.
+	usersHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, max(cfg.RequestTimeout, cfg.QuotaReleaseTimeout), logger)
 	if err != nil {
-		logger.Error("invalid CA for calls to other services (TLS_CA_FILE)", "err", err)
+		logger.Error("invalid HTTP client for calls to other services (TLS_CA_FILE, FILES_REQUEST_TIMEOUT)", "err", err)
 		os.Exit(1)
 	}
-	users := client.NewUsersClient(cfg.UsersServiceURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(usersHTTP)
+	users := client.NewUsersClient(cfg.UsersServiceURL, cfg.InternalToken, cfg.RequestTimeout).
+		WithReleaseTimeout(cfg.QuotaReleaseTimeout).
+		WithHTTPClient(usersHTTP)
 	files := service.NewFileService(folders, fileRepo, objects, users).
 		WithFileTypes(service.NewFileTypePolicy(cfg.AllowedExtensions))
 
