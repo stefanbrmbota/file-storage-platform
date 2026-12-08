@@ -88,6 +88,18 @@ func main() {
 	users := client.NewUsersClient(cfg.UsersServiceURL, cfg.InternalToken, cfg.RequestTimeout).
 		WithReleaseTimeout(cfg.QuotaReleaseTimeout).
 		WithHTTPClient(usersHTTP)
+	// Sharing (S7, US-50): only adds the share list to folder contents. Files
+	// does not wait for Sharing to start and works without it (fallback).
+	if cfg.SharingServiceURL != "" {
+		sharingHTTP, err := tlsutil.NewClient(tlsCfg.CAFile, cfg.SharingTimeout, logger)
+		if err != nil {
+			logger.Error("invalid HTTP client for the Sharing service (TLS_CA_FILE, FILES_SHARING_TIMEOUT)", "err", err)
+			os.Exit(1)
+		}
+		folders.WithShares(client.NewSharingClient(cfg.SharingServiceURL, cfg.InternalToken, cfg.SharingTimeout).WithHTTPClient(sharingHTTP))
+	} else {
+		logger.Warn("SHARING_SERVICE_URL is not set: folder contents are shown without the share list")
+	}
 	files := service.NewFileService(folders, fileRepo, objects, users).
 		WithFileTypes(service.NewFileTypePolicy(cfg.AllowedExtensions))
 

@@ -24,11 +24,17 @@ type PathItem struct {
 }
 
 // FolderContents is everything the client needs to show one folder.
+//
+// Shares lists who the folder is shared with. It comes from the Sharing
+// service; when Sharing does not answer, Shares is null and SharesAvailable is
+// false, and everything else is still returned (fallback, US-50).
 type FolderContents struct {
-	Folder  *model.Folder  `json:"folder"`
-	Path    []PathItem     `json:"path"`
-	Folders []model.Folder `json:"folders"`
-	Files   []model.File   `json:"files"`
+	Folder          *model.Folder  `json:"folder"`
+	Path            []PathItem     `json:"path"`
+	Folders         []model.Folder `json:"folders"`
+	Files           []model.File   `json:"files"`
+	Shares          []model.Share  `json:"shares"`
+	SharesAvailable bool           `json:"sharesAvailable"`
 }
 
 // Contents returns the subfolders and files of one folder and the path from
@@ -55,7 +61,14 @@ func (s *FolderService) Contents(ctx context.Context, ownerID, folderID string) 
 		return nil, err
 	}
 
-	return &FolderContents{Folder: folder, Path: path, Folders: folders, Files: files}, nil
+	// Asked last, after the metadata is read: if Sharing is slow or down, the
+	// rest of the answer is already there (fallback, US-50).
+	shares, ok := s.sharesOf(ctx, ownerID, folder.ID)
+
+	return &FolderContents{
+		Folder: folder, Path: path, Folders: folders, Files: files,
+		Shares: shares, SharesAvailable: ok,
+	}, nil
 }
 
 // ownFolder loads a folder and checks that it belongs to the user.
