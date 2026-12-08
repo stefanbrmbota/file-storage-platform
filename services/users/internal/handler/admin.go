@@ -35,9 +35,10 @@ func AdminUsersHandler(a AdminLister) http.HandlerFunc {
 		defer cancel()
 
 		users, err := a.ListUsers(ctx, adminID)
-		if !adminResult(w, err, "lista korisnika nije učitana") {
+		if !adminResult(w, r, err, "lista korisnika nije učitana") {
 			return
 		}
+		logAdminAction(r, "list_users", adminID)
 		writeAdminJSON(w, map[string]any{"users": users})
 	}
 }
@@ -56,9 +57,10 @@ func AdminQuotaRequestsHandler(a AdminLister) http.HandlerFunc {
 		defer cancel()
 
 		reqs, err := a.ListQuotaRequests(ctx, adminID)
-		if !adminResult(w, err, "lista zahteva za kvotu nije učitana") {
+		if !adminResult(w, r, err, "lista zahteva za kvotu nije učitana") {
 			return
 		}
+		logAdminAction(r, "list_quota_requests", adminID)
 		writeAdminJSON(w, map[string]any{"requests": reqs})
 	}
 }
@@ -74,11 +76,12 @@ func adminCaller(w http.ResponseWriter, r *http.Request) (string, bool) {
 }
 
 // adminResult odgovara greškom (403 ili 500) i vraća false, ili vraća true kad je sve u redu.
-func adminResult(w http.ResponseWriter, err error, logMsg string) bool {
+func adminResult(w http.ResponseWriter, r *http.Request, err error, logMsg string) bool {
 	switch {
 	case err == nil:
 		return true
 	case errors.Is(err, service.ErrForbidden):
+		logAccessDenied(r, "not_admin", r.Header.Get(headerUserID))
 		writeError(w, http.StatusForbidden, "zabranjen pristup")
 	default:
 		slog.Error(logMsg, "err", err)

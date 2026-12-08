@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/service"
 )
 
@@ -35,6 +36,7 @@ func logLoginAttempt(r *http.Request, step, email, outcome string) {
 		level = slog.LevelWarn
 	}
 	slog.Log(r.Context(), level, "pokusaj prijave",
+		"event", seclog.LoginAttempt,
 		"step", step,
 		"email", loggableEmail(email),
 		"ip", clientIP(r),

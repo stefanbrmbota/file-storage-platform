@@ -15,6 +15,7 @@ func RequireRole(allowed ...model.Role) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			role, ok := RoleFromContext(r.Context())
 			if !ok || !roleAllowed(role, allowed) {
+				logAccessDenied(r, "role", r.Header.Get(headerUserID))
 				writeError(w, http.StatusForbidden, "zabranjen pristup")
 				return
 			}

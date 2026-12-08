@@ -53,6 +53,7 @@ func quotaDecisionHandler(decide func(ctx context.Context, adminID, requestID st
 			w.Header().Set("Cache-Control", "no-store")
 			_ = json.NewEncoder(w).Encode(req)
 		case errors.Is(err, service.ErrForbidden):
+			logAccessDenied(r, "not_admin", adminID)
 			writeError(w, http.StatusForbidden, "zabranjen pristup")
 		case errors.Is(err, service.ErrQuotaRequestNotFound):
 			writeError(w, http.StatusNotFound, "zahtev za kvotu nije pronađen")

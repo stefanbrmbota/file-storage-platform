@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/service"
 )
 
@@ -128,6 +129,7 @@ func logMagicLinkAttempt(r *http.Request, outcome string) {
 		level = slog.LevelWarn
 	}
 	slog.Log(r.Context(), level, "pokusaj prijave",
+		"event", seclog.LoginAttempt,
 		"step", stepMagicLink,
 		"ip", clientIP(r),
 		"outcome", outcome,

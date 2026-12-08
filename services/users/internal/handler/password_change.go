@@ -41,6 +41,9 @@ func ChangePasswordHandler(c PasswordChanger) http.HandlerFunc {
 		userID := strings.TrimSpace(r.Header.Get(headerUserID))
 		tok, hasToken := bearerToken(r)
 		if userID == "" || len(userID) > maxUserIDLen || !hasToken {
+			if !hasToken {
+				logTokenRejected(r, "missing", userID)
+			}
 			writeError(w, http.StatusUnauthorized, "potrebna je prijava")
 			return
 		}
@@ -71,10 +74,12 @@ func ChangePasswordHandler(c PasswordChanger) http.HandlerFunc {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, service.ErrInvalidAuthToken):
+			logTokenRejected(r, "invalid_token", userID)
 			writeError(w, http.StatusUnauthorized, "neispravan ili istekao token")
 		case errors.As(err, &rules):
 			writeError(w, http.StatusBadRequest, "neispravan zahtev: "+strings.Join(rules.Problems, "; "))
 		case errors.Is(err, service.ErrWrongPassword):
+			logAccessDenied(r, "wrong_current_password", userID)
 			writeError(w, http.StatusForbidden, "pogrešna trenutna lozinka")
 		case errors.As(err, &tooNew):
 			writeError(w, http.StatusConflict, "lozinka je nedavno promenjena; sledeća promena je moguća najranije "+tooNew.AllowedAt.UTC().Format("02.01.2006. u 15:04 (UTC)"))

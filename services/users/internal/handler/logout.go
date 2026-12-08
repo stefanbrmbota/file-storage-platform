@@ -25,6 +25,7 @@ func LogoutHandler(l Logouter) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		tok, ok := bearerToken(r)
 		if !ok {
+			logTokenRejected(r, "missing", "")
 			writeError(w, http.StatusUnauthorized, "neispravan ili istekao token")
 			return
 		}
@@ -37,6 +38,7 @@ func LogoutHandler(l Logouter) http.HandlerFunc {
 		case err == nil:
 			w.WriteHeader(http.StatusNoContent)
 		case errors.Is(err, service.ErrInvalidAuthToken):
+			logTokenRejected(r, "invalid_token", "")
 			writeError(w, http.StatusUnauthorized, "neispravan ili istekao token")
 		default:
 			slog.Error("odjava nije uspela", "err", err)

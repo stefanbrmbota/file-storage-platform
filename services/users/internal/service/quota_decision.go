@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/model"
 	"github.com/stefanbrmbota/file-storage-platform/services/users/internal/repository"
 )
@@ -69,6 +70,7 @@ func (s *QuotaDecisionService) Approve(ctx context.Context, adminID, requestID s
 	}
 
 	slog.Info("administratorska aktivnost",
+		"event", seclog.AdminAction,
 		"action", "quota_request_approved",
 		"adminId", adminID,
 		"requestId", req.ID,
@@ -92,6 +94,7 @@ func (s *QuotaDecisionService) Reject(ctx context.Context, adminID, requestID st
 	}
 
 	slog.Info("administratorska aktivnost",
+		"event", seclog.AdminAction,
 		"action", "quota_request_rejected",
 		"adminId", adminID,
 		"requestId", req.ID,
@@ -134,6 +137,6 @@ func (s *QuotaDecisionService) reopen(ctx context.Context, req model.QuotaReques
 	defer cancel()
 	if err := s.requests.Reopen(rctx, req.ID); err != nil {
 		slog.Error("odluka o zahtevu: vracanje zahteva na cekanje nije uspelo, kvota nije postavljena",
-			"requestId", req.ID, "userId", req.UserID, "err", err)
+			"event", seclog.StateAnomaly, "requestId", req.ID, "userId", req.UserID, "err", err)
 	}
 }
