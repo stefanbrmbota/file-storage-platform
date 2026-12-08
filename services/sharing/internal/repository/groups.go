@@ -13,7 +13,7 @@ import (
 // Grupe u grafu (US-36, T-36.2):
 //
 //	(:Group {id, name, ownerId, createdAt})
-//	(:User {id})-[:MEMBER_OF {addedAt}]->(:Group)
+//	(:User {id})-[:MEMBER_OF {addedAt, email}]->(:Group)
 //
 // Vlasnik je svojstvo ownerId (kao kod resursa), ne veza. Svi upiti koriste
 // parametre ($ownerId, ...), nikad spajanje stringova (zastita od Cypher injekcije).
@@ -38,15 +38,18 @@ ORDER BY createdAt DESC`
 MATCH (g:Group {id: $groupId})
 OPTIONAL MATCH (m:User)-[r:MEMBER_OF]->(g)
 WITH g, m, r ORDER BY r.addedAt
-WITH g, collect(CASE WHEN m IS NULL THEN null ELSE {userId: m.id, addedAt: r.addedAt} END) AS members
+WITH g, collect(CASE WHEN m IS NULL THEN null ELSE {userId: m.id, addedAt: r.addedAt, email: r.email} END) AS members
 RETURN g.id AS id, g.name AS name, g.ownerId AS ownerId, g.createdAt AS createdAt, members`
 
 	// Filter ownerId: clana dodaje samo vlasnik; MERGE ne pravi duplikat veze.
+	// email je mejl koji je vlasnik uneo (za prikaz liste clanova); kad je
+	// $email null, postojeci mejl ostaje.
 	addMember = `
 MATCH (g:Group {id: $groupId, ownerId: $ownerId})
 MERGE (u:User {id: $memberId})
 MERGE (u)-[r:MEMBER_OF]->(g)
 ON CREATE SET r.addedAt = datetime()
+SET r.email = coalesce($email, r.email)
 RETURN r.addedAt AS addedAt`
 
 	removeMember = `
@@ -115,16 +118,22 @@ func (st *Store) GetGroup(ctx context.Context, groupID string) (model.GroupDetai
 		}
 		id, _ := m["userId"].(string)
 		added, _ := m["addedAt"].(time.Time)
-		members = append(members, model.Member{UserID: id, AddedAt: added.UTC()})
+		email, _ := m["email"].(string)
+		members = append(members, model.Member{UserID: id, Email: email, AddedAt: added.UTC()})
 	}
 	g.MemberCount = len(members)
 	return model.GroupDetails{Group: g, Members: members}, true, nil
 }
 
-// AddMember dodaje clana u grupu vlasnika ownerID. Vraca false ako grupa sa
-// tim vlasnikom ne postoji. Ponovno dodavanje istog clana nista ne menja.
-func (st *Store) AddMember(ctx context.Context, groupID, ownerID, memberID string) (bool, error) {
-	res, err := st.query(ctx, addMember, map[string]any{"groupId": groupID, "ownerId": ownerID, "memberId": memberID}, false)
+// AddMember dodaje clana u grupu vlasnika ownerID i pamti mejl kojim je
+// dodat (prazan email ne menja sacuvani). Vraca false ako grupa sa tim
+// vlasnikom ne postoji. Ponovno dodavanje istog clana ne pravi novu vezu.
+func (st *Store) AddMember(ctx context.Context, groupID, ownerID, memberID, email string) (bool, error) {
+	var emailParam any
+	if email != "" {
+		emailParam = email
+	}
+	res, err := st.query(ctx, addMember, map[string]any{"groupId": groupID, "ownerId": ownerID, "memberId": memberID, "email": emailParam}, false)
 	if err != nil {
 		return false, fmt.Errorf("repository: dodavanje clana: %w", err)
 	}

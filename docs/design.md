@@ -349,7 +349,7 @@ Files servisa (sekcija 4.2).
 
 | Label | Svojstva | Opis |
 |---|---|---|
-| `:User` | `id: String` | Korisnik; `id` = `users._id`. Ne čuva se mejl ni ime (nije potrebno za proveru prava). |
+| `:User` | `id: String` | Korisnik; `id` = `users._id`. Ne čuva se mejl ni ime (nije potrebno za proveru prava); jedino veza `MEMBER_OF` pamti mejl kojim je vlasnik dodao člana. |
 | `:Resource:Folder` | `id: String`, `ownerId: String`, `name: String` | Folder; `id` = `folders._id`. |
 | `:Resource:File` | `id: String`, `ownerId: String`, `name: String` | Datoteka; `id` = `files._id`. |
 | `:Group` | `id: String`, `name: String`, `ownerId: String`, `createdAt: DateTime` | Grupa korisnika (US-36); `id` dodeljuje baza (`randomUUID()`). Vlasnik je svojstvo `ownerId`, kao kod resursa. |
@@ -363,7 +363,7 @@ jedan upit za proveru prava važe za oba tipa.
 |---|---|---|
 | `(:Folder)-[:CONTAINS]->(:Folder)` / `(:Folder)-[:CONTAINS]->(:File)` | — | Stablo foldera, isto kao `parentId` u Files servisu. Svaki resurs osim korena ima tačno jednu ulaznu `CONTAINS` vezu. |
 | `(:User)-[:HAS_ACCESS]->(:Resource)` | `permission: String` (`READ` \| `WRITE`), `grantedBy: String` (ID vlasnika), `grantedAt: DateTime` | Vlasnik je podelio resurs sa korisnikom. Najviše jedna veza po paru korisnik–resurs. |
-| `(:User)-[:MEMBER_OF]->(:Group)` | `addedAt: DateTime` | Korisnik je član grupe (US-36). Najviše jedna veza po paru korisnik–grupa (`MERGE`). Članove dodaje i uklanja samo vlasnik grupe. |
+| `(:User)-[:MEMBER_OF]->(:Group)` | `addedAt: DateTime`, `email: String` | Korisnik je član grupe (US-36). Najviše jedna veza po paru korisnik–grupa (`MERGE`). Članove dodaje i uklanja samo vlasnik grupe. `email` je mejl kojim ga je vlasnik dodao (normalizovan), samo za prikaz liste članova vlasniku; nije izvor istine za mejl (to je Users). |
 
 Vlasništvo se ne modeluje vezom nego svojstvom `ownerId`: vlasnik uvek ima sva
 prava, pa za njega nije potreban upit kroz graf.
@@ -489,6 +489,7 @@ RETURN g, count(m) AS memberCount
 MATCH (g:Group {id: $groupId, ownerId: $ownerId})
 MERGE (u:User {id: $memberId})
 MERGE (u)-[r:MEMBER_OF]->(g) ON CREATE SET r.addedAt = datetime()
+SET r.email = coalesce($email, r.email)
 
 MATCH (:User {id: $memberId})-[r:MEMBER_OF]->(:Group {id: $groupId, ownerId: $ownerId})
 DELETE r
@@ -940,7 +941,7 @@ Rute `/api/auth/...` se mapiraju na Users rute bez `auth` dela
 | `GET /api/folders/{id}/contents` | Files | da | US-03 | Sadržaj foldera (podfolderi i datoteke). |
 | `POST /api/groups` | Sharing | da | US-36 | Nova grupa: `{name}` (1–100 znakova). `201` sa grupom; prijavljeni korisnik je vlasnik (`role: OWNER`). |
 | `GET /api/groups` | Sharing | da | US-36 | Moje grupe (vlasnik ili član): `{groups: [{id, name, ownerId, createdAt, memberCount, role}]}`. |
-| `GET /api/groups/{groupId}` | Sharing | da | US-36 | Grupa sa članovima (`members: [{userId, addedAt}]`). Vidi je samo vlasnik ili član; ostali dobijaju `404` kao za nepostojeću grupu. |
+| `GET /api/groups/{groupId}` | Sharing | da | US-36 | Grupa sa članovima (`members: [{userId, email?, addedAt}]`). Vidi je samo vlasnik ili član; ostali dobijaju `404` kao za nepostojeću grupu. `email` (mejl kojim je član dodat) dobija samo vlasnik. |
 | `POST /api/groups/{groupId}/members` | Sharing | da | US-36 | Dodavanje člana mejlom: `{email}` → `201 {userId}` (Users S4). Samo vlasnik: član dobija `403`, a ko grupu ne vidi `404`; vlasništvo se proverava pre poziva Users servisa, pa se ne može proveriti da li mejl ima nalog. `400` neispravan mejl ili vlasnik dodaje sebe; `404` nema aktivnog naloga sa tim mejlom; `503` Users nije dostupan. Ponovljeno dodavanje istog člana je `201` (idempotentno). |
 | `DELETE /api/groups/{groupId}/members/{userId}` | Sharing | da | US-36 | Uklanjanje člana; samo vlasnik (`403` / `404` kao gore). `204`; `404` ako korisnik nije član. |
 

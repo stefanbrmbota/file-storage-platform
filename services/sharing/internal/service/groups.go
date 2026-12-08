@@ -39,7 +39,7 @@ type GroupRepository interface {
 	CreateGroup(ctx context.Context, ownerID, name string) (model.Group, error)
 	ListGroups(ctx context.Context, userID string) ([]model.Group, error)
 	GetGroup(ctx context.Context, groupID string) (model.GroupDetails, bool, error)
-	AddMember(ctx context.Context, groupID, ownerID, memberID string) (bool, error)
+	AddMember(ctx context.Context, groupID, ownerID, memberID, email string) (bool, error)
 	RemoveMember(ctx context.Context, groupID, ownerID, memberID string) (bool, error)
 }
 
@@ -104,6 +104,12 @@ func (s *Groups) Get(ctx context.Context, userID, groupID string) (model.GroupDe
 	if err != nil {
 		return model.GroupDetails{}, err
 	}
+	// Mejlove clanova je uneo vlasnik; ostalim clanovima se ne prikazuju.
+	if g.Role != model.RoleOwner {
+		for i := range g.Members {
+			g.Members[i].Email = ""
+		}
+	}
 	return g, nil
 }
 
@@ -133,7 +139,8 @@ func (s *Groups) AddMemberByEmail(ctx context.Context, userID, groupID, email st
 	if err != nil {
 		return "", err
 	}
-	if err := s.AddMember(ctx, userID, groupID, memberID); err != nil {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if err := s.addMember(ctx, userID, groupID, memberID, email); err != nil {
 		return "", err
 	}
 	return memberID, nil
@@ -141,6 +148,11 @@ func (s *Groups) AddMemberByEmail(ctx context.Context, userID, groupID, email st
 
 // AddMember dodaje korisnika memberID u grupu; to sme samo vlasnik grupe.
 func (s *Groups) AddMember(ctx context.Context, userID, groupID, memberID string) error {
+	return s.addMember(ctx, userID, groupID, memberID, "")
+}
+
+// addMember dodaje clana i pamti mejl kojim je dodat (prazan ne menja sacuvani).
+func (s *Groups) addMember(ctx context.Context, userID, groupID, memberID, email string) error {
 	userID, err := checkID(userID, ErrMissingUser)
 	if err != nil {
 		return err
@@ -156,7 +168,7 @@ func (s *Groups) AddMember(ctx context.Context, userID, groupID, memberID string
 	if memberID == g.OwnerID {
 		return ErrInvalidMember // vlasnik je vec u grupi kao vlasnik
 	}
-	ok, err := s.repo.AddMember(ctx, g.ID, userID, memberID)
+	ok, err := s.repo.AddMember(ctx, g.ID, userID, memberID, email)
 	if err != nil {
 		return err
 	}

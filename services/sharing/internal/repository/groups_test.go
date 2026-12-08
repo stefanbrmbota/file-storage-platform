@@ -28,13 +28,14 @@ func TestGroupsInGraph(t *testing.T) {
 	}
 
 	// Dodavanje: samo sa ispravnim vlasnikom, i bez duplikata.
-	if ok, err := st.AddMember(ctx, g.ID, owner, member); err != nil || !ok {
+	if ok, err := st.AddMember(ctx, g.ID, owner, member, "marko@example.com"); err != nil || !ok {
 		t.Fatalf("dodavanje: ok=%v err=%v", ok, err)
 	}
-	if ok, _ := st.AddMember(ctx, g.ID, owner, member); !ok {
+	// Ponovno dodavanje bez mejla: nema duplikata i sacuvani mejl ostaje.
+	if ok, _ := st.AddMember(ctx, g.ID, owner, member, ""); !ok {
 		t.Fatal("ponovno dodavanje treba da uspe bez duplikata")
 	}
-	if ok, _ := st.AddMember(ctx, g.ID, other, other); ok {
+	if ok, _ := st.AddMember(ctx, g.ID, other, other, ""); ok {
 		t.Fatal("korisnik koji nije vlasnik je dodao clana")
 	}
 
@@ -42,7 +43,8 @@ func TestGroupsInGraph(t *testing.T) {
 	if err != nil || !found {
 		t.Fatalf("grupa: found=%v err=%v", found, err)
 	}
-	if len(d.Members) != 1 || d.Members[0].UserID != member || d.Members[0].AddedAt.IsZero() {
+	if len(d.Members) != 1 || d.Members[0].UserID != member || d.Members[0].AddedAt.IsZero() ||
+		d.Members[0].Email != "marko@example.com" {
 		t.Fatalf("clanovi = %+v", d.Members)
 	}
 

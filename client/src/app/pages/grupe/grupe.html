@@ -1,0 +1,120 @@
+<h1>Grupe</h1>
+
+<div class="layout">
+  <section class="panel" aria-labelledby="moje-grupe">
+    <h2 id="moje-grupe">Moje grupe</h2>
+
+    <form class="row create-form" (submit)="$event.preventDefault(); create()" novalidate>
+      <label class="sr-only" for="group-name">Naziv nove grupe</label>
+      <input
+        id="group-name"
+        type="text"
+        placeholder="Naziv nove grupe"
+        autocomplete="off"
+        [attr.maxlength]="maxName"
+        [value]="newName()"
+        (input)="onName($event)"
+      />
+      <button type="submit" [disabled]="creating()">
+        {{ creating() ? 'Pravim…' : 'Napravi grupu' }}
+      </button>
+    </form>
+    @if (createError()) {
+      <p class="error" role="alert">{{ createError() }}</p>
+    }
+
+    @if (loading()) {
+      <p class="muted">Učitavam…</p>
+    } @else if (listError()) {
+      <p class="error" role="alert">{{ listError() }}</p>
+      <p><button type="button" class="secondary" (click)="loadList()">Pokušaj ponovo</button></p>
+    } @else if (items().length === 0) {
+      <p class="muted empty">Nemaš nijednu grupu. Napravi prvu iznad.</p>
+    } @else {
+      <ul class="list">
+        @for (g of items(); track g.id) {
+          <li>
+            <button
+              type="button"
+              class="group"
+              [class.group--selected]="g.id === selectedId()"
+              [attr.aria-pressed]="g.id === selectedId()"
+              (click)="select(g.id)"
+            >
+              <span class="group__name">{{ g.name }}</span>
+              <span class="badge" [class.badge--owner]="g.role === 'OWNER'">{{
+                g.role === 'OWNER' ? 'vlasnik' : 'član'
+              }}</span>
+              <span class="group__count">{{ countLabel(g.memberCount) }}</span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+
+  <section class="panel" aria-live="polite">
+    @if (!selectedId()) {
+      <p class="muted">Izaberi grupu da vidiš članove.</p>
+    } @else if (detailError()) {
+      <p class="error" role="alert">{{ detailError() }}</p>
+    } @else if (selected(); as g) {
+      <h2>{{ g.name }}</h2>
+      <p class="muted">Napravljena {{ formatDate(g.createdAt) }}</p>
+
+      @if (isOwner()) {
+        <form class="row member-form" (submit)="$event.preventDefault(); addMember()" novalidate>
+          <label class="sr-only" for="member-email">Mejl novog člana</label>
+          <input
+            id="member-email"
+            type="email"
+            placeholder="Mejl novog člana"
+            autocomplete="off"
+            [value]="email()"
+            (input)="onEmail($event)"
+          />
+          <button type="submit" [disabled]="adding()">
+            {{ adding() ? 'Dodajem…' : 'Dodaj člana' }}
+          </button>
+        </form>
+      } @else {
+        <p class="note">Član si ove grupe. Članove dodaje i uklanja vlasnik grupe.</p>
+      }
+
+      @if (memberError()) {
+        <p class="error" role="alert">{{ memberError() }}</p>
+      }
+      @if (memberInfo()) {
+        <p class="info" role="status">{{ memberInfo() }}</p>
+      }
+
+      @if (isOwner()) {
+        @if (g.members.length === 0) {
+          <p class="muted empty">Grupa još nema članova.</p>
+        } @else {
+          <ul class="list members">
+            @for (m of g.members; track m.userId) {
+              <li class="member">
+                <span class="member__name">{{ memberLabel(m) }}</span>
+                <span class="member__date">od {{ formatDate(m.addedAt) }}</span>
+                <button
+                  type="button"
+                  class="danger"
+                  [disabled]="removing() !== null"
+                  [attr.aria-label]="'Ukloni ' + memberLabel(m)"
+                  (click)="removeMember(m)"
+                >
+                  {{ removing() === m.userId ? 'Uklanjam…' : 'Ukloni' }}
+                </button>
+              </li>
+            }
+          </ul>
+        }
+      } @else {
+        <p class="muted">Broj članova: {{ g.members.length }}</p>
+      }
+    } @else if (detailLoading()) {
+      <p class="muted">Učitavam grupu…</p>
+    }
+  </section>
+</div>

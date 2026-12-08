@@ -29,6 +29,7 @@ export class Shell {
   protected readonly nav: NavItem[] = [
     { label: 'Početna', path: '/' },
     { label: 'Moji fajlovi', path: '/folderi' },
+    { label: 'Grupe', path: '/grupe' },
     { label: 'Profil', path: '/profil' },
     { label: 'Obaveštenja', path: '/obavestenja' },
   ];
