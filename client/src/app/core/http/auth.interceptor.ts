@@ -24,7 +24,14 @@ export const SESSION_PATH = '/api/auth/session';
  * Rute gateway-a gde 401 znaci "pogresni podaci", a ne "token je istekao",
  * pa se korisnik ne salje na prijavu (vec je tamo).
  */
-const PUBLIC_AUTH_PATHS = ['/api/auth/register', '/api/auth/confirm', '/api/auth/login', '/api/auth/login/verify'];
+const PUBLIC_AUTH_PATHS = [
+  '/api/auth/register',
+  '/api/auth/confirm',
+  '/api/auth/login',
+  '/api/auth/login/verify',
+  // Magicni link (US-17): 401 znaci "link je nevazeci ili iskoriscen", a stranica to sama prikazuje.
+  '/api/auth/magic-link/login',
+];
 
 /**
  * Za svaki zahtev ka gateway-u (T-32.3):

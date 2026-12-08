@@ -75,6 +75,15 @@ describe('authInterceptor', () => {
     expect(router.navigate).not.toHaveBeenCalled();
   });
 
+  it('401 na magicnom linku (nevazeci ili iskoriscen link) ne preusmerava i ne brise token (US-17)', () => {
+    tokens.set(token);
+    http.post(`${GW}/api/auth/magic-link/login`, { token: 'stari-link' }).subscribe({ error: () => undefined });
+    ctrl.expectOne(`${GW}/api/auth/magic-link/login`).flush({ error: 'link je nevažeći' }, { status: 401, statusText: 'Unauthorized' });
+
+    expect(router.navigate).not.toHaveBeenCalled(); // stranica sama prikazuje poruku
+    expect(tokens.get()).toBe(token);
+  });
+
   it('greske servera i mreze prikazuje u traci, a 404 ostavlja stranici', () => {
     http.get(`${GW}/api/notifications`).subscribe({ error: () => undefined });
     ctrl.expectOne(`${GW}/api/notifications`).flush({ error: 'servis trenutno nije dostupan' }, { status: 503, statusText: 'x' });
