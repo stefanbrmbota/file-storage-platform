@@ -1036,6 +1036,17 @@ Interne rute počinju sa `/internal/` i dostupne su samo u internoj mreži.
 | S6 | Gateway → Users | `POST /internal/tokens/check` `{jti}` → `{revoked}` | Svaki zahtev na zaštićenoj ruti, posle provere potpisa i roka tokena | Odjavljen token mora odmah prestati da važi, a gateway ne zna za odjave. | `GATEWAY_AUTH_TIMEOUT` (5s) | **Odbija se** (`503`): bez potvrde da token nije opozvan nema pristupa (fail closed). | implementirano |
 
 Napomene:
+- **HTTP klijent (US-49).** Svi pozivi između servisa idu kroz klijent iz
+  `pkg/tlsutil` (`NewClient`, `NewTransport`, podešavanje `DefaultPool`): rok za
+  uspostavljanje veze (2s), TLS rukovanje (3s) i čekanje zaglavlja odgovora,
+  ponovna upotreba veza (keep-alive, do 20 slobodnih veza po servisu) i najviše
+  50 veza ka jednom servisu, pa servis koji kasni ne troši sve resurse
+  pozivaoca. Pozivi ne idu kroz proxy iz okruženja.
+- **Rok po pozivu (US-49).** Svaki poziv uz to dobija sopstveni rok
+  (`context.WithTimeout`) iz kolone Timeout; važi kraći od tog roka i roka koji
+  zahtev korisnika već ima. Files za S3 ima dva roka: `reserve` koristi
+  `FILES_REQUEST_TIMEOUT` (5s, korisnik čeka), a `release`
+  `FILES_QUOTA_RELEASE_TIMEOUT` (10s, kompenzacija posle odgovora korisniku).
 - S4 šalje mejl u **telu** `POST` zahteva, ne u URL-u, jer URL-ovi završavaju u
   logovima.
 - Primalac deljenja dobija rezultat `active: false` isto kao nepostojeći

@@ -127,3 +127,56 @@ func TestReserveTimesOut(t *testing.T) {
 		t.Errorf("call waited %v, the timeout should stop it after ~100ms", time.Since(start))
 	}
 }
+
+// slowUsers answers only after delay (or when the call is abandoned).
+func slowUsers(delay time.Duration) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(delay):
+			w.WriteHeader(http.StatusNoContent)
+		case <-r.Context().Done():
+		}
+	}))
+}
+
+// US-49: reserve and release have their own timeouts. Users answers after
+// 300ms: reserve (100ms) gives up, release (1s) waits and succeeds.
+func TestReserveAndReleaseHaveOwnTimeouts(t *testing.T) {
+	srv := slowUsers(300 * time.Millisecond)
+	defer srv.Close()
+	c := NewUsersClient(srv.URL, testToken, 100*time.Millisecond).WithReleaseTimeout(time.Second)
+
+	if err := c.Reserve(context.Background(), "ana", 1); !errors.Is(err, ErrUsersUnavailable) {
+		t.Fatalf("reserve: err = %v, want ErrUsersUnavailable after its 100ms timeout", err)
+	}
+	if err := c.Release(context.Background(), "ana", 1); err != nil {
+		t.Fatalf("release with 1s timeout: %v", err)
+	}
+}
+
+// The caller's deadline (the user's request) is shorter than the call's own
+// timeout: the shorter one wins.
+func TestCallerDeadlineIsShorterThanTimeout(t *testing.T) {
+	srv := slowUsers(2 * time.Second)
+	defer srv.Close()
+	c := NewUsersClient(srv.URL, testToken, 5*time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if err := c.Reserve(ctx, "ana", 1); !errors.Is(err, ErrUsersUnavailable) {
+		t.Fatalf("err = %v, want ErrUsersUnavailable", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Errorf("call waited %v, the caller's deadline was 100ms", took)
+	}
+}
+
+// A release timeout of zero or less keeps the default instead of turning the
+// timeout off.
+func TestReleaseTimeoutNeverZero(t *testing.T) {
+	c := NewUsersClient("http://users", testToken, 0).WithReleaseTimeout(0)
+	if c.timeout != DefaultTimeout || c.releaseTimeout != DefaultTimeout {
+		t.Fatalf("timeouts = %v / %v, want %v", c.timeout, c.releaseTimeout, DefaultTimeout)
+	}
+}
