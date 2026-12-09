@@ -363,6 +363,7 @@ jedan upit za proveru prava važe za oba tipa.
 |---|---|---|
 | `(:Folder)-[:CONTAINS]->(:Folder)` / `(:Folder)-[:CONTAINS]->(:File)` | — | Stablo foldera, isto kao `parentId` u Files servisu. Svaki resurs osim korena ima tačno jednu ulaznu `CONTAINS` vezu. |
 | `(:User)-[:HAS_ACCESS]->(:Resource)` | `permission: String` (`READ` \| `WRITE`), `grantedBy: String` (ID vlasnika), `grantedAt: DateTime` | Vlasnik je podelio resurs sa korisnikom. Najviše jedna veza po paru korisnik–resurs. |
+| `(:Group)-[:HAS_ACCESS]->(:Resource)` | isto kao gore | Vlasnik je podelio resurs sa svojom grupom (US-37); pravo važi za sve trenutne članove grupe. Najviše jedna veza po paru grupa–resurs. |
 | `(:User)-[:MEMBER_OF]->(:Group)` | `addedAt: DateTime`, `email: String` | Korisnik je član grupe (US-36). Najviše jedna veza po paru korisnik–grupa (`MERGE`). Članove dodaje i uklanja samo vlasnik grupe. `email` je mejl kojim ga je vlasnik dodao (normalizovan), samo za prikaz liste članova vlasniku; nije izvor istine za mejl (to je Users). |
 
 Vlasništvo se ne modeluje vezom nego svojstvom `ownerId`: vlasnik uvek ima sva
@@ -393,6 +394,18 @@ prava, pa za njega nije potreban upit kroz graf.
   operacija po pravu definiše story za deljenje.
 - Deliti može samo vlasnik. *Pretpostavka*: korisnik sa `WRITE` ne može dalje
   deliti tuđi resurs.
+- Pravo važi i preko grupe: korisnik ima pravo nad resursom ako je resurs (ili
+  folder iznad njega) podeljen grupi čiji je član. Kad član izađe iz grupe,
+  gubi to pravo; kad uđe, dobija ga (US-37).
+- Vlasnik deli samo sa **svojim** grupama (`ownerId` grupe = vlasnik resursa);
+  tuđa ili nepostojeća grupa daje isti odgovor (`404`).
+- Koreni folder se ne deli (to bi bilo deljenje celog prostora korisnika);
+  vlasnik deli folder ili datoteku unutar njega.
+- Vlasnik ne deli sa samim sobom (već ima sva prava).
+- Vlasništvo se pre deljenja proverava u Files servisu (S8), a tek zatim se
+  primalac traži po mejlu (S4), da neko ko nije vlasnik ne može deljenjem da
+  proveri da li mejl ima nalog. Ko ima pristup resursu, a nije vlasnik, dobija
+  `403`; ostali isti odgovor kao za nepostojeći resurs (`404`).
 
 ### 2.4 Ograničenja i indeksi
 
@@ -424,29 +437,43 @@ obezbeđuje se tako što se veza uvek pravi sa `MERGE`, nikad sa `CREATE`.
 Svi upiti koriste parametre (`$userId`, ...), nikad spajanje stringova
 (zaštita od Cypher injekcije).
 
-**Podeli resurs** (ili promeni pravo postojećem deljenju):
+**Podeli resurs** (ili promeni pravo postojećem deljenju), korisniku ili grupi.
+Upit vraća pravo koje je postojalo pre (`null` za novo deljenje), pa se zna da li
+je nešto promenjeno (događaj `share.granted` samo tada, T-37.3):
 ```cypher
 MATCH (r:Resource {id: $resourceId, ownerId: $ownerId})
 MERGE (u:User {id: $granteeId})
 MERGE (u)-[a:HAS_ACCESS]->(r)
+WITH a, a.permission AS before
 SET a.permission = $permission, a.grantedBy = $ownerId, a.grantedAt = datetime()
+RETURN before
+
+// grupi: samo vlasnikova grupa
+MATCH (r:Resource {id: $resourceId, ownerId: $ownerId})
+MATCH (g:Group {id: $granteeId, ownerId: $ownerId})
+MERGE (g)-[a:HAS_ACCESS]->(r)
+WITH a, a.permission AS before
+SET a.permission = $permission, a.grantedBy = $ownerId, a.grantedAt = datetime()
+RETURN before
 ```
 Filter `ownerId: $ownerId` znači da korisnik ne može da deli tuđ resurs: ako nije
 vlasnik, `MATCH` ne nađe ništa i ništa se ne upisuje.
 
-**Ukini deljenje:**
+**Ukini deljenje** (korisniku; za grupu isto sa `:Group`):
 ```cypher
 MATCH (:User {id: $granteeId})-[a:HAS_ACCESS]->(:Resource {id: $resourceId, ownerId: $ownerId})
 DELETE a
 ```
 
 **Provera prava** (Files servis pita pre preuzimanja ili izmene tuđeg resursa,
-poziv S2 u 5.4):
+poziv S2 u 5.4). Uzima u obzir i deljenja grupama čiji je korisnik član:
 ```cypher
 MATCH (r:Resource {id: $resourceId})
-OPTIONAL MATCH (anc:Resource)-[:CONTAINS*0..]->(r)
-OPTIONAL MATCH (:User {id: $userId})-[a:HAS_ACCESS]->(anc)
-WITH r, collect(a.permission) AS perms
+WITH r, [(anc:Resource)-[:CONTAINS*0..]->(r) | anc] AS ancestors
+WITH r, reduce(perms = [], anc IN ancestors |
+  perms
+  + [(:User {id: $userId})-[a:HAS_ACCESS]->(anc) | a.permission]
+  + [(:User {id: $userId})-[:MEMBER_OF]->(:Group)-[a:HAS_ACCESS]->(anc) | a.permission]) AS perms
 RETURN r.ownerId = $userId AS isOwner,
        CASE WHEN 'WRITE' IN perms THEN 'WRITE'
             WHEN 'READ'  IN perms THEN 'READ'
@@ -456,21 +483,35 @@ RETURN r.ownerId = $userId AS isOwner,
 čvor ima najviše jednog roditelja, putanja ka korenu je jedna i upit je
 linearan po dubini stabla.
 
-**Podeljeno sa mnom** (samo direktno podeljeni resursi; sadržaj podeljenog
-foldera klijent otvara kroz Files servis, uz proveru prava):
+**Podeljeno sa mnom** (direktno podeljeni resursi, i preko grupa čiji sam član;
+sadržaj podeljenog foldera klijent otvara kroz Files servis, uz proveru prava).
+Resurs podeljen na više načina se prikazuje jednom, sa najjačim pravom i nazivima
+grupa:
 ```cypher
-MATCH (:User {id: $userId})-[a:HAS_ACCESS]->(r:Resource)
-RETURN r.id, r.name, r.ownerId, labels(r) AS type, a.permission, a.grantedAt
-ORDER BY a.grantedAt DESC
+CALL () {
+  MATCH (:User {id: $userId})-[a:HAS_ACCESS]->(r:Resource) RETURN r, a, null AS g
+  UNION ALL
+  MATCH (:User {id: $userId})-[:MEMBER_OF]->(g:Group)-[a:HAS_ACCESS]->(r:Resource) RETURN r, a, g
+}
+WITH r, collect(a.permission) AS perms, max(a.grantedAt) AS grantedAt, collect(DISTINCT g.name) AS groups
+WHERE r.ownerId <> $userId
+RETURN r.id, r.name, r.ownerId, perms, grantedAt, groups
+ORDER BY grantedAt DESC LIMIT $limit
 ```
 
-**S kim je resurs podeljen** (vlasnikov pregled, uključujući nasleđena prava):
+**S kim je resurs podeljen** (vlasnikov pregled, korisnici i grupe, uključujući
+nasleđena prava; `viaResourceId` je folder iznad preko kog je pravo nasleđeno):
 ```cypher
 MATCH (r:Resource {id: $resourceId, ownerId: $ownerId})
 MATCH (anc:Resource)-[:CONTAINS*0..]->(r)
-MATCH (u:User)-[a:HAS_ACCESS]->(anc)
-RETURN u.id, a.permission, anc.id AS viaResourceId
+MATCH (x)-[a:HAS_ACCESS]->(anc)
+WHERE x:User OR x:Group
+RETURN x.id, x:Group AS isGroup, a.permission, anc.id AS viaResourceId
 ```
+Kod: `services/sharing/internal/repository/shares.go` i
+`internal/service/shares.go` (T-37.2). Nasleđivanje kroz `CONTAINS` radi čim
+graf ima stablo foldera (sinhronizacija, 2.6); do tada važe deljenja tačno tog
+resursa.
 
 **Grupe (US-36)** – nova grupa, moje grupe (koje posedujem ili u kojima sam
 član), dodavanje i uklanjanje člana. Filter `ownerId: $ownerId` znači da
