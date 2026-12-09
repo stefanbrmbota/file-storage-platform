@@ -6,6 +6,7 @@ import { Observable } from 'rxjs';
 import { ACCEPT_ATTR, validateFileType, validateNewVersionType } from './file-types';
 import { apiErrorMessage } from '../../core/http/api-error';
 import { FileItem, FilesApi, Folder, FolderContents, formatSize, isValidFolderId, validateName } from './files-api';
+import { ShareDialog, ShareResource } from './share-dialog/share-dialog';
 
 /** Šta se trenutno preimenuje (folder ili datoteka) i njegov id. */
 interface RenameTarget {
@@ -16,13 +17,13 @@ interface RenameTarget {
 /**
  * Stranica Folderi (SB): pregled sadržaja foldera sa putanjom (US-03),
  * novi folder (US-01), preimenovanje (US-11), otpremanje datoteke (US-02)
- * i otpremanje nove verzije (US-10).
+ * otpremanje nove verzije (US-10) i deljenje (US-37, dijalog „Podeli“).
  *
  * Adresa: /folderi za korenski folder, /folderi/:id za bilo koji drugi.
  */
 @Component({
   selector: 'app-folderi',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink, DatePipe, ShareDialog],
   templateUrl: './folderi.html',
   styleUrl: './folderi.css',
 })
@@ -43,6 +44,8 @@ export class Folderi implements OnInit {
   protected readonly newFolderName = signal('');
   protected readonly renaming = signal<RenameTarget | null>(null);
   protected readonly renameValue = signal('');
+  /** Resurs za koji je otvoren dijalog „Podeli“ (US-37). */
+  protected readonly sharing = signal<ShareResource | null>(null);
 
   protected readonly formatSize = formatSize;
   protected readonly accept = ACCEPT_ATTR;
@@ -139,6 +142,13 @@ export class Folderi implements OnInit {
         ? this.api.renameFolder(target.id, name.trim())
         : this.api.renameFile(target.id, name.trim());
     this.run(request, () => this.renaming.set(null));
+  }
+
+  // ---- Deljenje (US-37, T-37.5) ----
+
+  protected openShare(type: 'FOLDER' | 'FILE', id: string, name: string): void {
+    this.actionError.set(null);
+    this.sharing.set({ id, name, type });
   }
 
   // ---- Otpremanje (US-02) i nova verzija (US-10) ----

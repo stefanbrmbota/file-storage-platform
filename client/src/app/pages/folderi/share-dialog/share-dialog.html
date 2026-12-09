@@ -1,0 +1,84 @@
+<div class="backdrop" (click)="close()"></div>
+<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="share-title">
+  <header>
+    <h2 id="share-title">Podeli {{ resource().type === 'FOLDER' ? 'folder' : 'datoteku' }} „{{ resource().name }}“</h2>
+    <button type="button" class="link close" (click)="close()" aria-label="Zatvori">✕</button>
+  </header>
+
+  <form class="share-form" (submit)="$event.preventDefault(); submit()">
+    <fieldset class="mode" [disabled]="busy()">
+      <legend class="sr-only">Kome deliš</legend>
+      <label><input type="radio" name="mode" [checked]="mode() === 'user'" (change)="setMode('user')" /> Korisniku</label>
+      <label><input type="radio" name="mode" [checked]="mode() === 'group'" (change)="setMode('group')" /> Grupi</label>
+    </fieldset>
+
+    @if (mode() === 'user') {
+      <label class="sr-only" for="share-email">Mejl korisnika</label>
+      <input
+        id="share-email"
+        type="email"
+        maxlength="254"
+        autocomplete="off"
+        placeholder="Mejl korisnika"
+        [value]="email()"
+        (input)="email.set($any($event.target).value)"
+        [disabled]="busy()"
+      />
+    } @else {
+      <label class="sr-only" for="share-group">Grupa</label>
+      @if (groups().length === 0) {
+        <p class="muted">Nemaš svoju grupu. Napravi je na stranici Grupe.</p>
+      } @else {
+        <select id="share-group" [value]="groupId()" (change)="groupId.set($any($event.target).value)" [disabled]="busy()">
+          <option value="">Izaberi grupu…</option>
+          @for (g of groups(); track g.id) {
+            <option [value]="g.id">{{ g.name }}</option>
+          }
+        </select>
+      }
+    }
+
+    <label class="sr-only" for="share-permission">Pravo</label>
+    <select id="share-permission" [value]="permission()" (change)="permission.set($any($event.target).value)" [disabled]="busy()">
+      <option value="READ">Samo čitanje</option>
+      <option value="WRITE">Čitanje i izmena</option>
+    </select>
+
+    <button type="submit" class="primary" [disabled]="busy()">Podeli</button>
+  </form>
+  @if (resource().type === 'FOLDER') {
+    <p class="muted hint">Deljenje foldera važi i za sve što je u njemu.</p>
+  }
+
+  @if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  }
+  @if (message()) {
+    <p class="ok" role="status">{{ message() }}</p>
+  }
+
+  <h3>Podeljeno sa</h3>
+  @if (loading()) {
+    <p class="muted">Učitavam…</p>
+  } @else if (loadError()) {
+    <p class="error" role="alert">{{ loadError() }}</p>
+  } @else if (list().length === 0) {
+    <p class="muted empty">Još nije podeljeno ni sa kim.</p>
+  } @else {
+    <ul class="shares">
+      @for (s of direct(); track s.granteeType + s.granteeId) {
+        <li>
+          <span class="who">{{ label(s) }}</span>
+          <span class="perm muted">{{ permissionLabel(s.permission) }}</span>
+          <button type="button" class="link danger" (click)="revoke(s)" [disabled]="busy()">Ukloni</button>
+        </li>
+      }
+      @for (s of inherited(); track s.granteeType + s.granteeId + s.viaResourceId) {
+        <li class="inherited">
+          <span class="who">{{ label(s) }}</span>
+          <span class="perm muted">{{ permissionLabel(s.permission) }}, nasleđeno sa foldera iznad</span>
+        </li>
+      }
+    </ul>
+  }
+</div>

@@ -121,6 +121,24 @@ describe('Folderi', () => {
     fixture.detectChanges();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('folder not found');
   });
+
+  it('dugme Podeli otvara dijalog za folder ili datoteku, a zatvaranje ga uklanja', async () => {
+    const fixture = await renderRoot();
+    const el = fixture.nativeElement as HTMLElement;
+    const shareButtons = Array.from(el.querySelectorAll<HTMLButtonElement>('button')).filter((b) => b.textContent?.trim() === 'Podeli');
+    expect(shareButtons.length).toBe(2);
+
+    shareButtons[1].click();
+    fixture.detectChanges();
+    http.expectOne(`${GW}/shares/d1`).flush({ shares: [] });
+    http.expectOne(`${GW}/groups`).flush({ groups: [] });
+    fixture.detectChanges();
+    expect(el.querySelector('app-share-dialog h2')?.textContent).toContain('Podeli datoteku „cv.pdf“');
+
+    el.querySelector<HTMLButtonElement>('app-share-dialog .close')!.click();
+    fixture.detectChanges();
+    expect(el.querySelector('app-share-dialog')).toBeNull();
+  });
 });
 
 describe('validateName i formatSize', () => {

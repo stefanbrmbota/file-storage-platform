@@ -87,6 +87,9 @@
                 <button type="button" class="link" (click)="startRename('folder', f.id, f.name)" [disabled]="busy()">
                   Preimenuj
                 </button>
+                <button type="button" class="link" (click)="openShare('FOLDER', f.id, f.name)" [disabled]="busy()">
+                  Podeli
+                </button>
               }
             </td>
           </tr>
@@ -118,6 +121,9 @@
                 <button type="button" class="link" (click)="startRename('file', file.id, file.name)" [disabled]="busy()">
                   Preimenuj
                 </button>
+                <button type="button" class="link" (click)="openShare('FILE', file.id, file.name)" [disabled]="busy()">
+                  Podeli
+                </button>
                 <label class="link upload-version" [class.upload--disabled]="busy()">
                   Nova verzija
                   <input type="file" [accept]="accept" (change)="newVersionSelected($event, file)" [disabled]="busy()" />
@@ -129,4 +135,8 @@
       </tbody>
     </table>
   }
+}
+
+@if (sharing(); as r) {
+  <app-share-dialog [resource]="r" (closed)="sharing.set(null)" />
 }
