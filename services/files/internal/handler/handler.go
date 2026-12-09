@@ -47,6 +47,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /folders/{id}/files", h.uploadFile)
 	mux.HandleFunc("PUT /files/{id}/content", h.uploadNewVersion)
 	mux.Handle("POST /internal/folders/root", requireInternalToken(h.internalToken, http.HandlerFunc(h.createRootFolder)))
+	mux.Handle("GET /internal/resources/{id}", requireInternalToken(h.internalToken, http.HandlerFunc(h.internalResource)))
 	return mux
 }
 
