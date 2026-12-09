@@ -10,6 +10,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events"
+	"github.com/stefanbrmbota/file-storage-platform/pkg/events/natsbus"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/seclog"
 	"github.com/stefanbrmbota/file-storage-platform/pkg/tlsutil"
 	"github.com/stefanbrmbota/file-storage-platform/services/sharing/internal/client"
@@ -54,6 +56,22 @@ func main() {
 	}
 	users := client.NewUsersClient(cfg.UsersURL, cfg.InternalToken, cfg.RequestTimeout).WithHTTPClient(usersHTTP)
 	groups := service.NewGroups(store).WithUsers(users)
+
+	// Broker (US-46): Sharing salje share.granted i share.revoked (T-37.3).
+	// Servis se pokrece i kad broker ne radi: veza i tok SHARING_EVENTS se prave
+	// u pozadini, a do tada se neposlati dogadjaji loguju. Dogadjaje salje
+	// service.Shares (WithEvents), koji se povezuje sa rutama za deljenje (T-37.4).
+	if cfg.NatsURL != "" {
+		bus, err := natsbus.Connect(natsbus.Config{URL: cfg.NatsURL, Token: cfg.NatsToken, Name: "sharing"}, logger)
+		if err != nil {
+			logger.Error("neispravna konfiguracija brokera (NATS_URL)", "err", err)
+			os.Exit(1)
+		}
+		defer bus.Close()
+		bus.EnsureStreamInBackground(context.Background(), events.SourceSharing, 5*time.Second)
+	} else {
+		logger.Warn("NATS_URL nije postavljen: dogadjaji deljenja se ne salju")
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", handler.Health(store))

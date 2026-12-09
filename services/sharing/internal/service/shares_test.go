@@ -13,17 +13,20 @@ import (
 // fakeShareRepo cuva deljenja u memoriji, kao veze HAS_ACCESS u grafu (bez
 // nasledjivanja kroz foldere; to proverava test nad pravim Neo4j-om).
 type fakeShareRepo struct {
-	owners map[string]string            // resurs -> vlasnik (resursi u grafu)
-	groups map[string]string            // grupa -> vlasnik
-	shares map[string]model.Share       // kljuc: resurs|tip|primalac
-	access map[string]map[string]string // korisnik -> resurs -> pravo (za Access)
-	err    error
+	owners  map[string]string            // resurs -> vlasnik (resursi u grafu)
+	groups  map[string]string            // grupa -> vlasnik
+	shares  map[string]model.Share       // kljuc: resurs|tip|primalac
+	access  map[string]map[string]string // korisnik -> resurs -> pravo (za Access)
+	members map[string][]string          // grupa -> clanovi
+	types   map[string]string            // resurs -> FOLDER/FILE
+	err     error
 }
 
 func newFakeShareRepo() *fakeShareRepo {
 	return &fakeShareRepo{
 		owners: map[string]string{}, groups: map[string]string{},
 		shares: map[string]model.Share{}, access: map[string]map[string]string{},
+		members: map[string][]string{}, types: map[string]string{},
 	}
 }
 
@@ -45,16 +48,25 @@ func (f *fakeShareRepo) Grant(_ context.Context, s model.Share) (model.GrantResu
 	before := f.shares[k].Permission
 	s.GrantedAt = time.Now()
 	f.shares[k] = s
-	return model.GrantResult{Share: s, PreviousPermission: before}, true, nil
+	res := model.GrantResult{Share: s, PreviousPermission: before}
+	if s.GranteeType == model.GranteeGroup {
+		res.Share.GroupName = "Tim"
+		res.Members = f.members[s.GranteeID]
+	}
+	return res, true, nil
 }
 
-func (f *fakeShareRepo) Revoke(_ context.Context, resourceID, ownerID, granteeType, granteeID string) (bool, error) {
+func (f *fakeShareRepo) Revoke(_ context.Context, resourceID, ownerID, granteeType, granteeID string) (model.Revoked, bool, error) {
 	k := key(resourceID, granteeType, granteeID)
 	if _, ok := f.shares[k]; !ok || f.owners[resourceID] != ownerID {
-		return false, f.err
+		return model.Revoked{}, false, f.err
 	}
 	delete(f.shares, k)
-	return true, f.err
+	members := []string{granteeID}
+	if granteeType == model.GranteeGroup {
+		members = f.members[granteeID]
+	}
+	return model.Revoked{ResourceType: f.types[resourceID], Members: members}, true, f.err
 }
 
 func (f *fakeShareRepo) Access(_ context.Context, userID, resourceID string) (model.Access, bool, error) {
@@ -93,6 +105,7 @@ type fakeGraphResources struct{ repo *fakeShareRepo }
 
 func (f fakeGraphResources) UpsertResource(_ context.Context, r model.Resource) error {
 	f.repo.owners[r.ID] = r.OwnerID
+	f.repo.types[r.ID] = r.Type
 	return nil
 }
 
