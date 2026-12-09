@@ -203,6 +203,7 @@ services:
     depends_on:
       neo4j: { condition: service_healthy }
       users: { condition: service_healthy }
+      files: { condition: service_healthy }
 
   analytics:
     <<: *go-service

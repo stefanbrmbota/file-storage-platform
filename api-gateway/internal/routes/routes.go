@@ -97,9 +97,10 @@ var All = []Route{
 	{"DELETE /api/files/{id}", Files, User},
 	{"GET /api/search", Files, User},
 
-	// Sharing.
+	// Deljenje (US-37); deli i ukida samo vlasnik (proverava Sharing).
 	{"POST /api/shares", Sharing, User},
-	{"DELETE /api/shares/{resourceId}/{granteeId}", Sharing, User},
+	{"DELETE /api/shares/{resourceId}/users/{userId}", Sharing, User},
+	{"DELETE /api/shares/{resourceId}/groups/{groupId}", Sharing, User},
 	{"GET /api/shares/with-me", Sharing, User},
 	{"GET /api/shares/{resourceId}", Sharing, User},
 	// Grupe korisnika (US-36); clanove menja samo vlasnik (proverava Sharing).

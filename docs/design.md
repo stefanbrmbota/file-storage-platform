@@ -1027,10 +1027,11 @@ Rute `/api/auth/...` se mapiraju na Users rute bez `auth` dela
 | `PATCH /api/files/{id}` | Files | da | Preimenovanje ili premeštanje datoteke. |
 | `DELETE /api/files/{id}` | Files | da | Brisanje datoteke. |
 | `GET /api/search?q=` | Files | da | Pretraga sopstvenih datoteka po nazivu. |
-| `POST /api/shares` | Sharing | da | Deljenje: `{resourceId, resourceType, email, permission}`. |
-| `DELETE /api/shares/{resourceId}/{granteeId}` | Sharing | da | Ukidanje deljenja. |
-| `GET /api/shares/with-me` | Sharing | da | Resursi podeljeni sa mnom. |
-| `GET /api/shares/{resourceId}` | Sharing | da | S kim je moj resurs podeljen. |
+| `POST /api/shares` | Sharing | da | Deljenje: `{resourceId, email` ili `groupId, permission}` (`READ`/`WRITE`). Tip resursa Sharing sam pita od Files-a (S8). `201` novo, `200` promenjeno pravo. Deli samo vlasnik. |
+| `DELETE /api/shares/{resourceId}/users/{userId}` | Sharing | da | Ukidanje deljenja korisniku (`204`). |
+| `DELETE /api/shares/{resourceId}/groups/{groupId}` | Sharing | da | Ukidanje deljenja grupi (`204`). |
+| `GET /api/shares/with-me` | Sharing | da | Resursi podeljeni sa mnom, direktno i preko grupa: `{items}`. |
+| `GET /api/shares/{resourceId}` | Sharing | da | S kim je moj resurs podeljen (samo vlasnik): `{shares}`, uz mejl za deljenje korisniku i naziv grupe. |
 | `GET /api/notifications` | Notifications | da | Lista obaveštenja (stranice). |
 | `GET /api/notifications/unread-count` | Notifications | da | Broj nepročitanih. |
 | `POST /api/notifications/{id}/read` | Notifications | da | Označi kao pročitano. |
@@ -1104,7 +1105,7 @@ Interne rute počinju sa `/internal/` i dostupne su samo u internoj mreži.
 | S4 | Sharing → Users | `POST /internal/users/lookup` `{email}` → `{id, active}`, `404` ako nalog ne postoji; iza `X-Internal-Token` | Deljenje i dodavanje člana grupe zadato mejlom (US-36, US-37) | Bez ID-ja primaoca deljenje ne može da se upiše. | `SHARING_REQUEST_TIMEOUT` (5s) | Deljenje se odbija (`503`). | implementirano |
 | S5 | Analytics → Files | `GET /internal/files/{id}/owner` → `{ownerId}` | Statistika preuzimanja jedne datoteke (A4) | Samo vlasnik sme da vidi statistiku; Analytics ne zna vlasnika. | `ANALYTICS_REQUEST_TIMEOUT` (5s) | Zahtev se odbija (`503`). | planirano |
 | S6 | Gateway → Users | `POST /internal/tokens/check` `{jti}` → `{revoked}` | Svaki zahtev na zaštićenoj ruti, posle provere potpisa i roka tokena | Odjavljen token mora odmah prestati da važi, a gateway ne zna za odjave. | `GATEWAY_AUTH_TIMEOUT` (5s) | **Odbija se** (`503`): bez potvrde da token nije opozvan nema pristupa (fail closed). | implementirano |
-| S7 | Files → Sharing | `GET /internal/resources/{id}/shares?ownerId=` → `{shares}` | Prikaz sadržaja foldera | Spisak deljenja je deo prikaza foldera. | `FILES_SHARING_TIMEOUT` (2s) | **Prikaz bez spiska deljenja** (`sharesAvailable: false`), vidi 5.4.2. | Files strana implementirana (US-50), Sharing ruta planirana |
+| S7 | Files → Sharing | `GET /internal/resources/{id}/shares?ownerId=` → `{shares}` | Prikaz sadržaja foldera | Spisak deljenja je deo prikaza foldera. | `FILES_SHARING_TIMEOUT` (2s) | **Prikaz bez spiska deljenja** (`sharesAvailable: false`), vidi 5.4.2. | implementirano (Files US-50, Sharing T-37.4) |
 | S8 | Sharing → Files | `GET /internal/resources/{id}` → `{id, type, ownerId, name, parentId?}` (`type`: `FOLDER` \| `FILE`; bez `parentId` za koren), `404` ako ne postoji ni folder ni datoteka, `400` ako ID nije UUID; iza `X-Internal-Token` | Pre deljenja resursa (US-37) | Samo vlasnik deli, a Sharing ne zna vlasnika ni ime resursa dok ga ne pita; graf se ne oslanja samo na događaje (2.6). | `SHARING_REQUEST_TIMEOUT` (5s) | **Deljenje se odbija** (`503`): bez potvrde vlasništva nema deljenja (fail closed). | implementirano (Files ruta i Sharing klijent, T-37.1) |
 
 Napomene:
@@ -1238,13 +1239,14 @@ Files u Docker Compose-u zato ne zavisi od Users ni Sharing kontejnera
 
 ```
 GET /internal/resources/{id}/shares?ownerId=<id vlasnika>
-200 {"shares": [{"granteeId": "…", "permission": "READ" | "WRITE"}]}
+200 {"shares": [{"granteeId": "…", "granteeType": "USER" | "GROUP", "permission": "READ" | "WRITE", "groupName": "…"}]}
 ```
 
-Resurs koji nije deljen vraća `200` sa praznim nizom. Svaki drugi odgovor
-(`404`, `5xx`, istek roka, neispravan JSON) Files tretira kao „Sharing nije
-dostupan“ i primenjuje fallback. Dok Sharing ne doda rutu, `GET
-/api/folders/{id}/contents` uvek vraća `sharesAvailable: false`.
+Resurs koji nije deljen (ili `ownerId` nije njegov vlasnik) vraća `200` sa
+praznim nizom. Mejlovi se ovde ne vraćaju. Bez `ownerId` odgovor je `400`, a bez
+ispravnog tokena `401`. Svaki odgovor osim `200` (i istek roka, neispravan JSON)
+Files tretira kao „Sharing nije dostupan“ i primenjuje fallback. Ruta je u
+Sharing-u od T-37.4 (`services/sharing/internal/handler/internal.go`).
 
 ### 5.5 Asinhrona komunikacija (događaji)
 

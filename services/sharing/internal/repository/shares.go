@@ -23,7 +23,8 @@ MATCH (r:Resource {id: $resourceId, ownerId: $ownerId})
 MERGE (u:User {id: $granteeId})
 MERGE (u)-[a:HAS_ACCESS]->(r)
 WITH a, a.permission AS before
-SET a.permission = $permission, a.grantedBy = $ownerId, a.grantedAt = datetime()
+SET a.permission = $permission, a.grantedBy = $ownerId, a.grantedAt = datetime(),
+    a.email = coalesce($email, a.email)
 RETURN before, a.grantedAt AS grantedAt`
 
 	// Sa grupom deli samo vlasnik i grupe i resursa.
@@ -91,7 +92,7 @@ MATCH (anc:Resource)-[:CONTAINS*0..]->(r)
 MATCH (x)-[a:HAS_ACCESS]->(anc)
 WHERE x:User OR x:Group
 RETURN CASE WHEN x:Group THEN 'GROUP' ELSE 'USER' END AS granteeType, x.id AS granteeId,
-       x.name AS groupName, a.permission AS permission, a.grantedBy AS grantedBy,
+       x.name AS groupName, a.email AS email, a.permission AS permission, a.grantedBy AS grantedBy,
        a.grantedAt AS grantedAt, anc.id AS viaResourceId
 ORDER BY grantedAt DESC`
 )
@@ -111,8 +112,13 @@ func (st *Store) Grant(ctx context.Context, s model.Share) (res model.GrantResul
 	default:
 		return model.GrantResult{}, false, fmt.Errorf("repository: nepoznat primalac")
 	}
+	var email any // null: sacuvani mejl ostaje (deljenje po ID-ju)
+	if s.Email != "" {
+		email = s.Email
+	}
 	out, err := st.query(ctx, cypher, map[string]any{
 		"resourceId": s.ResourceID, "ownerId": s.GrantedBy, "granteeId": s.GranteeID, "permission": s.Permission,
+		"email": email,
 	}, false)
 	if err != nil {
 		return model.GrantResult{}, false, fmt.Errorf("repository: deljenje: %w", err)
@@ -228,6 +234,8 @@ func (st *Store) SharesOf(ctx context.Context, resourceID, ownerID string) ([]mo
 		}
 		if s.GranteeType == model.GranteeGroup {
 			s.GroupName = str(m["groupName"])
+		} else {
+			s.Email = str(m["email"])
 		}
 		if via := str(m["viaResourceId"]); via != resourceID {
 			s.ViaResourceID = via

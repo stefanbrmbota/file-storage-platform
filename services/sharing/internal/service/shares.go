@@ -96,7 +96,7 @@ func (s *Shares) Grant(ctx context.Context, ownerID, resourceID string, to Targe
 
 	result, ok, err := s.repo.Grant(ctx, model.Share{
 		ResourceID: res.ID, GranteeType: granteeType, GranteeID: granteeID,
-		Permission: permission, GrantedBy: ownerID,
+		Email: strings.ToLower(to.Email), Permission: permission, GrantedBy: ownerID,
 	})
 	if err != nil {
 		return model.GrantResult{}, err
@@ -168,6 +168,37 @@ func (s *Shares) SharedWithMe(ctx context.Context, userID string) ([]model.Share
 
 // SharesOf vraca s kim je resurs podeljen; vidi samo vlasnik. Za tudj ili
 // nikad deljen resurs lista je prazna (ne otkriva se da li resurs postoji).
+// ListShares je lista deljenja za vlasnika (GET /shares/{resourceId}). Za
+// razliku od SharesOf, ne-vlasnik dobija gresku: ErrNotOwner ako resurs vidi
+// (podeljen mu je), inace ErrResourceNotFound (ne otkriva se da postoji).
+// Resurs koji jos nije u grafu (nikad deljen) proverava se preko Files-a.
+func (s *Shares) ListShares(ctx context.Context, userID, resourceID string) ([]model.Share, error) {
+	userID, err := checkID(userID, ErrMissingUser)
+	if err != nil {
+		return nil, err
+	}
+	resourceID, err = checkID(resourceID, ErrResourceNotFound)
+	if err != nil {
+		return nil, err
+	}
+	a, _, err := s.repo.Access(ctx, userID, resourceID)
+	if err != nil {
+		return nil, err
+	}
+	if !a.IsOwner {
+		res, err := s.resources.Ensure(ctx, resourceID)
+		if err != nil {
+			return nil, err
+		}
+		if res.OwnerID != userID {
+			return nil, s.notOwnerError(ctx, userID, res.ID)
+		}
+	}
+	return s.repo.SharesOf(ctx, resourceID, userID)
+}
+
+// SharesOf je lista deljenja za interni poziv Files-a (S7): za resurs koji
+// nije deljen ili ownerId nije vlasnik vraca praznu listu.
 func (s *Shares) SharesOf(ctx context.Context, ownerID, resourceID string) ([]model.Share, error) {
 	ownerID, err := checkID(ownerID, ErrMissingUser)
 	if err != nil {
