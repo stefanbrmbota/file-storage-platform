@@ -27,6 +27,10 @@ var SchemaStatements = []string{
 	"CREATE INDEX resource_owner IF NOT EXISTS FOR (r:Resource) ON (r.ownerId)",
 	"CREATE CONSTRAINT group_id_unique IF NOT EXISTS FOR (g:Group) REQUIRE g.id IS UNIQUE",
 	"CREATE INDEX group_owner IF NOT EXISTS FOR (g:Group) ON (g.ownerId)",
+	// Obradjeni dogadjaji iz brokera (T-37.6, design 4.4): kljuc je
+	// "<potrosac>:<eventId>", pa jedinstvenost cini Claim atomicnim.
+	"CREATE CONSTRAINT processed_event_key IF NOT EXISTS FOR (p:ProcessedEvent) REQUIRE p.key IS UNIQUE",
+	"CREATE INDEX processed_event_at IF NOT EXISTS FOR (p:ProcessedEvent) ON (p.at)",
 }
 
 // ErrUnavailable znaci da baza ne odgovara.

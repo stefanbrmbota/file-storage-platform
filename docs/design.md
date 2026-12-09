@@ -509,9 +509,9 @@ WHERE x:User OR x:Group
 RETURN x.id, x:Group AS isGroup, a.permission, anc.id AS viaResourceId
 ```
 Kod: `services/sharing/internal/repository/shares.go` i
-`internal/service/shares.go` (T-37.2). Nasleđivanje kroz `CONTAINS` radi čim
-graf ima stablo foldera (sinhronizacija, 2.6); do tada važe deljenja tačno tog
-resursa.
+`internal/service/shares.go` (T-37.2). Stablo foldera (`CONTAINS`) Sharing
+održava po Files događajima (2.6, T-37.6), pa deljenje foldera važi i za sve
+što je u njemu.
 
 **Grupe (US-36)** – nova grupa, moje grupe (koje posedujem ili u kojima sam
 član), dodavanje i uklanjanje člana. Filter `ownerId: $ownerId` znači da
@@ -551,6 +551,32 @@ nepostojeću grupu, da se ne otkrije njeno postojanje. Deljenje sa grupom
 
 Svi upisi su idempotentni (`MERGE`, `SET`, brisanje nepostojećeg ne pravi
 grešku), pa ponovljen događaj ne kvari graf.
+
+**Implementacija (US-37, T-37.6).** Sharing ima trajnog potrošača
+`sharing-tree` na toku `FILES_EVENTS` (`cmd/server/tree.go`,
+`internal/service/tree.go`, `internal/repository/tree.go`):
+
+- Handler je omotan sa `events.Idempotent`; obrađeni događaji se pamte u
+  Neo4j-u kao `(:ProcessedEvent {key: "<potrošač>:<eventId>", at})` sa
+  ograničenjem jedinstvenosti na `key`, pa od dva istovremena `Claim`-a uspeva
+  samo jedan. Zapisi stariji od 8 dana se brišu na svakih 6 sati (broker čuva
+  događaje 7 dana).
+- Koreni folder nema svoj događaj, pa ga pravi prvi folder ili fajl u njemu
+  (`MERGE` roditelja kao `:Folder` istog vlasnika).
+- Premeštanje ne menja ime (događaj ga nema); preimenovanje menja samo resurs
+  koji je već u grafu; brisanje i preimenovanje važe samo ako se `ownerId` iz
+  događaja poklapa sa vlasnikom u grafu.
+- Događaj bez ispravnog ID-ja vraća grešku, pa ga broker posle poslednjeg
+  pokušaja šalje u `DEAD_LETTER`. Greška baze takođe vraća grešku, pa se
+  događaj isporučuje ponovo.
+- Sharing radi i kad broker ne radi: potrošač se pokreće u pozadini (pokušaj
+  na 5 s), a događaji čekaju na brokeru; trajni potrošač nastavlja od
+  poslednjeg potvrđenog i posle restarta.
+- Brisanje deljenja zbog obrisanog resursa ne šalje `share.revoked` (resurs
+  više ne postoji, pa primalac nema šta da otvori).
+- Files trenutno šalje `folder.created`, `file.uploaded` i `*.renamed`;
+  `*.moved` i `*.deleted` Sharing već obrađuje i počinju da rade čim ih Files
+  bude slao (premeštanje i brisanje u Files servisu).
 
 Pre svakog deljenja Sharing pita Files za resurs (S8, sekcija 5.4) i upisuje
 ga istim `MERGE`-om, pa resurs postoji u grafu i ako događaj o njemu još nije
