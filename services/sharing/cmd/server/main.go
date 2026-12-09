@@ -63,9 +63,10 @@ func main() {
 	resources := service.NewResources(files, store, client.ErrResourceNotFound)
 	shares := service.NewShares(store, resources, users)
 
-	// Broker (US-46): Sharing salje share.granted i share.revoked (T-37.3).
-	// Servis se pokrece i kad broker ne radi: veza i tok SHARING_EVENTS se prave
-	// u pozadini, a do tada se neposlati dogadjaji loguju.
+	// Broker (US-46): Sharing salje share.granted i share.revoked (T-37.3) i
+	// prima Files dogadjaje za stablo foldera (T-37.6). Servis se pokrece i kad
+	// broker ne radi: veza, tok SHARING_EVENTS i potrosac se prave u pozadini,
+	// a do tada se neposlati dogadjaji loguju.
 	if cfg.NatsURL != "" {
 		bus, err := natsbus.Connect(natsbus.Config{URL: cfg.NatsURL, Token: cfg.NatsToken, Name: "sharing"}, logger)
 		if err != nil {
@@ -75,6 +76,8 @@ func main() {
 		defer bus.Close()
 		bus.EnsureStreamInBackground(context.Background(), events.SourceSharing, 5*time.Second)
 		shares.WithEvents(bus)
+		stopTree := startTreeConsumer(context.Background(), bus, store, logger)
+		defer stopTree()
 	} else {
 		logger.Warn("NATS_URL nije postavljen: dogadjaji deljenja se ne salju")
 	}
