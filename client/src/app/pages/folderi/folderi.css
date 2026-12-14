@@ -44,7 +44,7 @@
   width: 260px;
 }
 
-/* Sporedno dugme: „Novi folder“, „Otkaži“. */
+/* Sporedno dugme: â€žNovi folderâ€œ, â€žOtkaÅ¾iâ€œ. */
 .new-folder button,
 button.secondary {
   border-color: var(--border-strong);
@@ -55,7 +55,7 @@ button.secondary {
 .new-folder button:hover:not(:disabled),
 button.secondary:hover:not(:disabled) {
   border-color: var(--muted);
-  background: #202733;
+  background: var(--border);
 }
 
 /* Fajl se bira klikom na label; samo polje je skriveno. */

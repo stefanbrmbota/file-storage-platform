@@ -1,7 +1,18 @@
+/*
+ * Grupe (US-36). Prati tamnu temu: boje samo iz promenljivih, osnovni izgled
+ * polja i dugmadi dolazi iz src/styles.css; paneli su kartice kao u Folderima.
+ */
+:host {
+  display: block;
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
 .layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+  gap: 20px;
+  align-items: start;
 }
 
 @media (min-width: 800px) {
@@ -10,95 +21,88 @@
   }
 }
 
-.panel h2 {
-  margin-top: 0;
-}
-
-.muted {
-  color: var(--muted);
-}
-
-.error {
-  padding: 8px 12px;
-  border: 1px solid var(--danger);
-  border-radius: 6px;
-  color: var(--danger);
-  background: #ffebe9;
-}
-
-.info {
-  padding: 8px 12px;
-  border: 1px solid var(--success);
-  border-radius: 6px;
-  color: var(--success);
-  background: #dafbe1;
-}
-
-.note {
-  padding: 8px 12px;
-  border-radius: 6px;
+.panel {
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
   background: var(--surface);
 }
 
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+.panel h2 {
+  margin-top: 0;
+  overflow-wrap: anywhere;
+}
+
+.error,
+.info,
+.note {
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+}
+
+.error {
+  border: 1px solid rgba(240, 113, 120, 0.35);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.info {
+  border: 1px solid rgba(79, 207, 138, 0.35);
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.note {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.empty {
+  padding: 24px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  text-align: center;
 }
 
 .row {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
-input {
+.row input {
   flex: 1 1 160px;
   min-width: 0;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  font: inherit;
 }
 
-input:focus,
-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
-button {
-  padding: 8px 12px;
-  border: none;
-  border-radius: 6px;
-  background: var(--accent);
-  color: #fff;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
+/* Sporedno dugme, kao u Folderima. */
 button.secondary {
-  border: 1px solid var(--border);
-  background: var(--background);
+  border-color: var(--border-strong);
+  background: var(--surface-2);
   color: var(--text);
 }
 
+button.secondary:hover:not(:disabled) {
+  border-color: var(--muted);
+  background: var(--surface-2);
+}
+
+/* „Ukloni“ člana: tiho dugme koje na hover postaje crveno. */
 button.danger {
-  padding: 4px 10px;
-  border: 1px solid var(--danger);
-  background: var(--background);
-  color: var(--danger);
+  padding: 5px 12px;
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.85rem;
   font-weight: 500;
+}
+
+button.danger:hover:not(:disabled) {
+  border-color: rgba(240, 113, 120, 0.5);
+  background: var(--danger-soft);
+  color: var(--danger);
 }
 
 .list {
@@ -106,7 +110,9 @@ button.danger {
   margin: 0;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--field);
+  overflow: hidden;
 }
 
 .list > li {
@@ -117,12 +123,16 @@ button.danger {
   border-bottom: none;
 }
 
+/* Red grupe je dugme preko celog reda. */
 .group {
   display: flex;
+  justify-content: flex-start;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  padding: 10px 14px;
+  padding: 12px 14px;
+  border: none;
+  border-left: 2px solid transparent;
   border-radius: 0;
   background: none;
   color: var(--text);
@@ -130,9 +140,14 @@ button.danger {
   text-align: left;
 }
 
-.group:hover,
-.group--selected {
-  background: var(--surface);
+.group:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.group--selected,
+.group--selected:hover:not(:disabled) {
+  border-left-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .group--selected .group__name {
@@ -151,22 +166,23 @@ button.danger {
 }
 
 .badge {
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
   color: var(--muted);
-  font-size: 0.75rem;
+  font-size: 0.72rem;
 }
 
 .badge--owner {
-  border-color: var(--accent);
+  border-color: rgba(60, 200, 180, 0.4);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .member {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   padding: 10px 14px;
 }
 
