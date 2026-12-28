@@ -125,6 +125,10 @@ button.link:hover:not(:disabled),
   font-variant-numeric: tabular-nums;
 }
 
+.items td:nth-child(4) {
+  white-space: nowrap;
+}
+
 .name,
 button.link.name {
   display: inline-flex;
@@ -157,11 +161,14 @@ button.link.name:hover:not(:disabled) {
   stroke: var(--muted);
 }
 
+/* Ćelija ostaje table-cell (ne flex), da linije između redova budu poravnate. */
 .actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 18px;
+  text-align: right;
   white-space: nowrap;
+}
+
+.actions > * {
+  margin-left: 18px;
 }
 
 .rename {

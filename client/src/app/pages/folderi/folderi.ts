@@ -3,9 +3,19 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
-import { ACCEPT_ATTR, validateFileType, validateNewVersionType } from './file-types';
+import { ACCEPT_ATTR, previewKind, validateFileType, validateNewVersionType } from './file-types';
 import { apiErrorMessage } from '../../core/http/api-error';
-import { FileItem, FilesApi, Folder, FolderContents, formatSize, isValidFolderId, validateName } from './files-api';
+import {
+  FileItem,
+  FilesApi,
+  Folder,
+  FolderContents,
+  blobErrorMessage,
+  formatSize,
+  isValidFolderId,
+  validateName,
+} from './files-api';
+import { PreviewDialog, PreviewFile } from './preview-dialog/preview-dialog';
 import { ShareDialog, ShareResource } from './share-dialog/share-dialog';
 
 /** Šta se trenutno preimenuje (folder ili datoteka) i njegov id. */
@@ -17,13 +27,14 @@ interface RenameTarget {
 /**
  * Stranica Folderi (SB): pregled sadržaja foldera sa putanjom (US-03),
  * novi folder (US-01), preimenovanje (US-11), otpremanje datoteke (US-02)
- * otpremanje nove verzije (US-10) i deljenje (US-37, dijalog „Podeli“).
+ * otpremanje nove verzije (US-10), deljenje (US-37, dijalog „Podeli“) i
+ * pregled i preuzimanje datoteke (US-26).
  *
  * Adresa: /folderi za korenski folder, /folderi/:id za bilo koji drugi.
  */
 @Component({
   selector: 'app-folderi',
-  imports: [RouterLink, DatePipe, ShareDialog],
+  imports: [RouterLink, DatePipe, ShareDialog, PreviewDialog],
   templateUrl: './folderi.html',
   styleUrl: './folderi.css',
 })
@@ -47,7 +58,11 @@ export class Folderi implements OnInit {
   /** Resurs za koji je otvoren dijalog „Podeli“ (US-37). */
   protected readonly sharing = signal<ShareResource | null>(null);
 
+  /** Datoteka za koju je otvoren dijalog za pregled (US-26). */
+  protected readonly previewing = signal<PreviewFile | null>(null);
+
   protected readonly formatSize = formatSize;
+  protected readonly previewKind = previewKind;
   protected readonly accept = ACCEPT_ATTR;
 
   ngOnInit(): void {
@@ -149,6 +164,39 @@ export class Folderi implements OnInit {
   protected openShare(type: 'FOLDER' | 'FILE', id: string, name: string): void {
     this.actionError.set(null);
     this.sharing.set({ id, name, type });
+  }
+
+  // ---- Pregled i preuzimanje (US-26) ----
+
+  protected openPreview(file: FileItem): void {
+    this.actionError.set(null);
+    this.previewing.set(file);
+  }
+
+  /**
+   * Sadržaj se preuzima preko HttpClient-a (da interceptor doda token), pa se
+   * pregledaču daje kao object URL, pod originalnim nazivom.
+   */
+  protected download(file: FileItem): void {
+    this.busy.set(true);
+    this.actionError.set(null);
+    this.api.content(file.id).subscribe({
+      next: (blob) => {
+        this.busy.set(false);
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = file.name;
+        link.click();
+        // Oslobađa se tek kad je pregledač preuzeo adresu.
+        setTimeout(() => URL.revokeObjectURL(url));
+      },
+      error: (err) =>
+        void blobErrorMessage(err).then((message) => {
+          this.busy.set(false);
+          this.actionError.set(message);
+        }),
+    });
   }
 
   // ---- Otpremanje (US-02) i nova verzija (US-10) ----

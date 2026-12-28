@@ -139,6 +139,93 @@ describe('Folderi', () => {
     fixture.detectChanges();
     expect(el.querySelector('app-share-dialog')).toBeNull();
   });
+
+  describe('pregled i preuzimanje (US-26)', () => {
+    const file = (id: string, name: string) => ({
+      id, name, contentType: '', size: 10, ownerId: 'u1', parentId: 'r1', createdAt: '', updatedAt: '',
+    });
+
+    async function renderFiles() {
+      const fixture = TestBed.createComponent(Folderi);
+      fixture.detectChanges();
+      http.expectOne(`${GW}/folders/root/contents`).flush({
+        ...rootContents(),
+        folders: [],
+        files: [file('d1', 'cv.pdf'), file('d2', 'beleska.txt')],
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+      return fixture;
+    }
+
+    /** Dugmad u redu datoteke sa datim nazivom. */
+    function buttons(el: HTMLElement, name: string): HTMLButtonElement[] {
+      const row = [...el.querySelectorAll('tbody tr')].find((r) => r.textContent!.includes(name))!;
+      return [...row.querySelectorAll('button')];
+    }
+    const button = (el: HTMLElement, name: string, label: string) =>
+      buttons(el, name).find((b) => b.textContent!.trim() === label);
+
+    it('„Pregledaj“ nudi samo za tekst i slike, a „Preuzmi“ za sve', async () => {
+      const el = (await renderFiles()).nativeElement as HTMLElement;
+
+      expect(button(el, 'cv.pdf', 'Pregledaj')).toBeUndefined();
+      expect(button(el, 'cv.pdf', 'Preuzmi')).toBeDefined();
+      expect(button(el, 'beleska.txt', 'Pregledaj')).toBeDefined();
+      expect(button(el, 'beleska.txt', 'Preuzmi')).toBeDefined();
+    });
+
+    it('otvara i zatvara dijalog za pregled', async () => {
+      const fixture = await renderFiles();
+      const el = fixture.nativeElement as HTMLElement;
+      button(el, 'beleska.txt', 'Pregledaj')!.click();
+      fixture.detectChanges();
+
+      expect(el.querySelector('app-preview-dialog')).not.toBeNull();
+      http.expectOne(`${GW}/files/d2/content`).flush(new Blob(['zdravo']));
+
+      el.querySelector<HTMLButtonElement>('app-preview-dialog button.close')!.click();
+      fixture.detectChanges();
+      expect(el.querySelector('app-preview-dialog')).toBeNull();
+    });
+
+    it('preuzima datoteku pod originalnim nazivom', async () => {
+      const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+      const revoke = vi.fn();
+      URL.createObjectURL = vi.fn(() => 'blob:http://gw.test/cv');
+      URL.revokeObjectURL = revoke;
+      let saved: { name: string; href: string } | undefined;
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+        saved = { name: this.download, href: this.href };
+      });
+      try {
+        const el = (await renderFiles()).nativeElement as HTMLElement;
+        button(el, 'cv.pdf', 'Preuzmi')!.click();
+        http.expectOne(`${GW}/files/d1/content`).flush(new Blob(['%PDF']));
+
+        expect(saved).toEqual({ name: 'cv.pdf', href: 'blob:http://gw.test/cv' });
+        await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith('blob:http://gw.test/cv'));
+      } finally {
+        click.mockRestore();
+        URL.createObjectURL = original.create;
+        URL.revokeObjectURL = original.revoke;
+      }
+    });
+
+    it('prikazuje poruku servisa kad preuzimanje ne uspe', async () => {
+      const fixture = await renderFiles();
+      const el = fixture.nativeElement as HTMLElement;
+      button(el, 'cv.pdf', 'Preuzmi')!.click();
+      http
+        .expectOne(`${GW}/files/d1/content`)
+        .flush(new Blob(['{"error":"file is damaged and cannot be downloaded"}']), { status: 500, statusText: 'Error' });
+
+      await vi.waitFor(() => {
+        fixture.detectChanges();
+        expect(el.querySelector('.error')?.textContent).toContain('file is damaged');
+      });
+    });
+  });
 });
 
 describe('validateName i formatSize', () => {
@@ -165,5 +252,4 @@ describe('validateName i formatSize', () => {
     expect(formatSize(500)).toBe('500 B');
     expect(formatSize(1536)).toBe('1.5 KB');
     expect(formatSize(5 * 1024 * 1024)).toBe('5.0 MB');
-  });
-});
+  });});

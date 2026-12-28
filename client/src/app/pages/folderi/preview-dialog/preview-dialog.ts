@@ -1,8 +1,6 @@
 import { Component, DestroyRef, ElementRef, OnInit, afterNextRender, inject, input, output, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { HttpErrorResponse } from '@angular/common/http';
-import { apiErrorMessage } from '../../../core/http/api-error';
-import { FilesApi, formatSize } from '../files-api';
+import { FilesApi, blobErrorMessage, formatSize } from '../files-api';
 import { PreviewKind, previewKind } from '../file-types';
 
 /** Datoteka koja se pregleda. */
@@ -65,7 +63,7 @@ export class PreviewDialog implements OnInit {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (blob) => void this.show(kind, blob),
-        error: (err) => void this.showError(err),
+        error: (err) => void blobErrorMessage(err).then((message) => this.fail(message)),
       });
   }
 
@@ -76,20 +74,6 @@ export class PreviewDialog implements OnInit {
       this.text.set(await blob.text());
     }
     this.loading.set(false);
-  }
-
-  /** Uz responseType "blob" i telo greške stiže kao Blob, pa se prvo pročita. */
-  private async showError(err: unknown): Promise<void> {
-    if (err instanceof HttpErrorResponse && err.error instanceof Blob) {
-      let body: unknown = null;
-      try {
-        body = JSON.parse(await err.error.text());
-      } catch {
-        // telo nije JSON: ostaje opšta poruka za status
-      }
-      err = new HttpErrorResponse({ status: err.status, error: body });
-    }
-    this.fail(apiErrorMessage(err));
   }
 
   protected imageFailed(): void {

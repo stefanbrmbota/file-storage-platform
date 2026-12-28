@@ -1,7 +1,8 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Observable } from 'rxjs';
 import { ConfigService } from '../../core/config.service';
+import { apiErrorMessage } from '../../core/http/api-error';
 
 /** Folder kako ga vraća Files servis. */
 export interface Folder {
@@ -86,6 +87,23 @@ export class FilesApi {
   uploadNewVersion(fileId: string, file: File): Observable<FileItem> {
     return this.http.put<FileItem>(this.url(`/files/${encodeURIComponent(fileId)}/content`), formWith(file));
   }
+}
+
+/**
+ * Poruka greške za zahteve sa responseType "blob": i telo greške tada stiže
+ * kao Blob, pa se prvo pročita.
+ */
+export async function blobErrorMessage(err: unknown): Promise<string> {
+  if (err instanceof HttpErrorResponse && err.error instanceof Blob) {
+    let body: unknown = null;
+    try {
+      body = JSON.parse(await err.error.text());
+    } catch {
+      // telo nije JSON: ostaje opšta poruka za status
+    }
+    return apiErrorMessage(new HttpErrorResponse({ status: err.status, error: body }));
+  }
+  return apiErrorMessage(err);
 }
 
 function formWith(file: File): FormData {

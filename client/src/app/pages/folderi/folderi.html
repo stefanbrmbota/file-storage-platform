@@ -128,6 +128,14 @@
             <td class="muted">{{ file.updatedAt | date: 'dd.MM.yyyy. HH:mm' }}</td>
             <td class="actions">
               @if (!isRenaming('file', file.id)) {
+                @if (previewKind(file.name)) {
+                  <button type="button" class="link" (click)="openPreview(file)" [disabled]="busy()">
+                    Pregledaj
+                  </button>
+                }
+                <button type="button" class="link" (click)="download(file)" [disabled]="busy()">
+                  Preuzmi
+                </button>
                 <button type="button" class="link" (click)="startRename('file', file.id, file.name)" [disabled]="busy()">
                   Preimenuj
                 </button>
@@ -150,4 +158,8 @@
 
 @if (sharing(); as r) {
   <app-share-dialog [resource]="r" (closed)="sharing.set(null)" />
+}
+
+@if (previewing(); as p) {
+  <app-preview-dialog [file]="p" (closed)="previewing.set(null)" />
 }
