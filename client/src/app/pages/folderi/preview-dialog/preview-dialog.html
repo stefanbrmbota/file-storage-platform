@@ -1,0 +1,19 @@
+<div class="backdrop" (click)="close()"></div>
+<div class="dialog" role="dialog" aria-modal="true" aria-labelledby="preview-title">
+  <header>
+    <h2 id="preview-title">{{ file().name }}</h2>
+    <button type="button" class="close" (click)="close()" aria-label="Zatvori">✕</button>
+  </header>
+
+  @if (loading()) {
+    <p class="muted">Učitavam…</p>
+  } @else if (error()) {
+    <p class="error" role="alert">{{ error() }}</p>
+  } @else if (imageUrl()) {
+    <img [src]="imageUrl()" [alt]="file().name" (error)="imageFailed()" />
+  } @else if (text() === '') {
+    <p class="muted">Datoteka je prazna.</p>
+  } @else {
+    <pre tabindex="0">{{ text() }}</pre>
+  }
+</div>
