@@ -36,3 +36,24 @@ export function validateNewVersionType(existingName: string, newName: string): s
   }
   return null;
 }
+
+/** Kako se datoteka prikazuje u aplikaciji (US-26). */
+export type PreviewKind = 'text' | 'image';
+
+const PREVIEW_KINDS: Partial<Record<string, PreviewKind>> = {
+  txt: 'text',
+  csv: 'text',
+  md: 'text',
+  json: 'text',
+  png: 'image',
+  jpg: 'image',
+  jpeg: 'image',
+  gif: 'image',
+  webp: 'image',
+};
+
+/** Vrsta pregleda po ekstenziji; null znači da se datoteka može samo preuzeti. */
+export function previewKind(name: string): PreviewKind | null {
+  const ext = extensionOf(name);
+  return Object.hasOwn(PREVIEW_KINDS, ext) ? (PREVIEW_KINDS[ext] ?? null) : null;
+}

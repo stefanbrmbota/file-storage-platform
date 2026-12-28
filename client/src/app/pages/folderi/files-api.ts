@@ -74,6 +74,14 @@ export class FilesApi {
     return this.http.post<FileItem>(this.url(`/folders/${encodeURIComponent(folderId)}/files`), formWith(file));
   }
 
+  /**
+   * Sadržaj datoteke (US-26). Isti endpoint služi i za preuzimanje; Blob nosi
+   * Content-Type koji je server odredio pri otpremanju.
+   */
+  content(fileId: string): Observable<Blob> {
+    return this.http.get(this.url(`/files/${encodeURIComponent(fileId)}/content`), { responseType: 'blob' });
+  }
+
   /** Nova verzija postojeće datoteke (US-10); naziv ostaje isti. */
   uploadNewVersion(fileId: string, file: File): Observable<FileItem> {
     return this.http.put<FileItem>(this.url(`/files/${encodeURIComponent(fileId)}/content`), formWith(file));
